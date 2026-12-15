@@ -33,7 +33,7 @@ Without an origin, Global shows blank rows and makes no network requests. The ca
 
 ## Play
 
-Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Touch the arrows to steer and hold Gas or Brake. In Easy mode, hold Drift while steering to accelerate into a slide, then return to Gas and countersteer. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
+Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Touch the arrows to steer and hold Gas or Brake. In Easy mode, hold Gas and steer into a turn, then tap Drift to start a slide. Keep holding Gas and countersteer to control the slide. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
 
 Use Cam to cycle through the three views. Reset returns the car to the course. Pause offers Resume, Restart and Main Menu. The Controls screen includes the recorded developer replay.
 
