@@ -195,7 +195,7 @@ final class Scene {
                 CourseMesh p=parts[i];
                 transform.set(camera.projection).mul(pose).translate(p.x,p.y,p.z);
                 if (p.name.startsWith("f")) transform.rotateRad(Vector3.Y,car.steer);
-                if (!p.name.equals("car")) transform.rotateRad(Vector3.X,car.wheelTurn);
+                if (p.isWheel()) transform.rotateRad(Vector3.X,car.wheelTurn);
                 shader.setUniformMatrix("u_matrix",transform);
                 shapes[i].render(shader,GL_TRIANGLES);
             }

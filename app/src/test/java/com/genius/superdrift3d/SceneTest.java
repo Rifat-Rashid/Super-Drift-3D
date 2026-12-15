@@ -39,6 +39,24 @@ public class SceneTest {
         }
     }
 
+    @Test public void onlyFourWheelsSpinOnEveryCar() {
+        // The AE86 names its body "chassis". The other four name it "car".
+        for (String car:new String[]{"HachiRoku","FC","LanEvo","Skyline","Ferrari"}) {
+            int wheels=0, bodies=0;
+            for (CourseMesh p:CourseMesh.read(open("mesh/"+car+".bin"))) {
+                if (p.isWheel()) {
+                    assertTrue(car,p.y<0);
+                    wheels++;
+                } else {
+                    assertTrue(car,p.y>0);
+                    bodies++;
+                }
+            }
+            assertEquals(car,4,wheels);
+            assertEquals(car,1,bodies);
+        }
+    }
+
     @Test public void framingSurvivesHillsAndWideViewport() {
         Vector3 v=new Vector3();
         for (int course=0; course<3; course++) {

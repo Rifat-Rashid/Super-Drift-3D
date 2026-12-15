@@ -16,6 +16,10 @@ final class CourseMesh {
     final float[] xyz, uv;
     final int[] indices, uvIndices, faceMaterials;
 
+    boolean isWheel() {
+        return name.equals("fl") || name.equals("fr") || name.equals("rl") || name.equals("rr");
+    }
+
     static CourseMesh[] load(String className) {
         return read(Gdx.files.internal("mesh/" + className + ".bin").read());
     }
