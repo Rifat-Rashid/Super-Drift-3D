@@ -145,7 +145,7 @@ public class RaceTest {
             else assertEquals(z,r.player.z,.01);
         }
         int ticks=r.frameTicks(.75f);
-        assertTrue(ticks<=15);
+        assertEquals(5,ticks);
         for(int i=0;i<ticks;i++)press(r,1);
         assertEquals(5750,r.timeMs);
         assertEquals(5750,r.lapMs);
@@ -155,6 +155,69 @@ public class RaceTest {
         ticks=r.frameTicks(1f);
         for(int i=0;i<ticks;i++)press(r,1);
         assertEquals(0,r.timeMs);
+    }
+
+    @Test public void brakingWaitsForTheStartOnEveryCourse() {
+        for(int track=0;track<3;track++) {
+            Race r=race(track,"Skyline",false,false);
+            for(int tick=0;tick<500;tick++) {
+                press(r,2);
+                assertEquals(0,r.player.gear);
+                assertFalse(r.player.braking);
+            }
+            assertEquals(0,r.timeMs);
+            r.start();
+            for(int tick=0;tick<150;tick++)press(r,2);
+            assertEquals(-1,r.player.gear);
+            assertTrue(r.player.mph>5);
+        }
+    }
+
+    @Test public void lineCrossingKeepsThePreviousDisplayRank() {
+        Race r=race(1,"Skyline",true,false);
+        countdown(r,1);
+        press(r,1);
+        assertEquals(2,r.position);
+        // Move the player into the goal while both cars are still racing.
+        CourseMesh goal=CourseMesh.read(asset("mesh/T2Goal.bin"))[0];
+        Race.Car p=r.player;
+        p.gate=3;
+        for(int i=0;i<4;i++){
+            Road.Wheel w=p.wheel(i);
+            w.x+=goal.x-p.x;
+            w.y+=goal.y-p.y;
+            w.z+=goal.z-p.z;
+        }
+        press(r,1);
+        assertTrue(r.finished);
+        assertFalse(r.cpu.finished);
+        assertEquals(2,r.position);
+    }
+
+    @Test public void overturnedRecoveryCountsStageFramesAtBothRates() {
+        for(int rate:new int[]{60,120}) {
+            Race r=race(1,"Skyline",false,false);
+            countdown(r,1);
+            for(int i=0;i<2;i++) {
+                Road.Wheel a=r.player.wheel(2*i), b=r.player.wheel(2*i+1);
+                Road.V tmp=new Road.V().set(a);
+                a.set(b);
+                b.set(tmp);
+            }
+            press(r,1);
+            float y=r.player.y;
+            for(int n=0;n<2*rate;n++) r.rendered(1f/rate);
+            assertEquals(y,r.player.y,0);
+            for(int n=0;n<rate/60;n++) r.rendered(1f/rate);
+            assertNotEquals(y,r.player.y,1);
+        }
+    }
+
+    @Test public void loadingFadeStartsFromCurrentMusicGain() {
+        assertEquals(0,Audio.fadedGain(0,.04f),0f);
+        assertEquals(.23f,Audio.fadedGain(.25f,.034f),.0001f);
+        assertEquals(.11f,Audio.fadedGain(.75f,1.08f),.0001f);
+        assertEquals(.09f,Audio.fadedGain(.75f,1.10f),.0001f);
     }
 
     @Test public void replayRestoresRecordedInstrumentsAndKeepsTheFinalTime() {
@@ -176,6 +239,23 @@ public class RaceTest {
         assertEquals(mph,(int)r.player.mph);
         assertEquals(gear,r.player.gear);
         assertEquals(finish,r.timeMs);
+    }
+
+    @Test public void quickReleaseBetweenTicksAllowsCounterDrift() throws ReflectiveOperationException {
+        java.lang.reflect.Field angle=Race.Car.class.getDeclaredField("driftAngle");
+        angle.setAccessible(true);
+        for(boolean quickTap:new boolean[]{false,true}) {
+            Race r=race(2,"HachiRoku",false,false);
+            countdown(r,1);
+            for(int i=0;i<=305;i++)press(r,1|(i>285?4:0)|(i==305?16:0));
+            assertTrue(angle.getDouble(r.player)<0);
+            if(quickTap)r.player.releaseSteering(false);
+            for(int i=0;i<5;i++)press(r,1|8);
+            assertTrue(angle.getDouble(r.player)<0);
+            press(r,1|8);
+            assertTrue(r.player.drift);
+            assertEquals(quickTap,angle.getDouble(r.player)>0);
+        }
     }
 
     @Test public void timedThrottleLiftAndManualDriftAreDifferent() {
@@ -202,7 +282,7 @@ public class RaceTest {
         Race r=race(1,"HachiRoku",false,false);
         Race.Car p=r.player;
         float[] spline=CourseMesh.read(asset("mesh/T2Spline.bin"))[0].xyz;
-        Random button=new Random(0);
+        Random button=new Random(1);
         double oldYaw=p.yaw;
         int ticks=0, longest=0;
         for (int i=-500;i<1500;i++) {

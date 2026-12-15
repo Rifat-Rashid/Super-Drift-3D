@@ -3,12 +3,17 @@ package com.genius.superdrift3d;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.*;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.graphics.glutils.FileTextureData;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntIntMap;
 import com.badlogic.gdx.utils.ShortArray;
+import com.badlogic.gdx.utils.Sort;
+import java.io.DataInputStream;
+import java.io.IOException;
 import java.util.*;
+import java.util.zip.InflaterInputStream;
 import static java.lang.Math.*;
 import static com.badlogic.gdx.graphics.GL20.*;
 
@@ -52,7 +57,7 @@ final class Scene {
     private final float[] from = new float[3], to = new float[3];
     private final Vehicle player, cpu;
     private float time, frame, particleClock;
-    private int ptr;
+    private int ptr, particleFrame;
     long textureBytes, vertexBytes;
 
     Scene(Race race) {
@@ -319,7 +324,7 @@ final class Scene {
         flush(sky);
         for (int i=0;i<translucent.size();i++) translucent.get(i).draw();
         shader.setUniformf("u_uv",1f,1f,0f,0f);
-        particles(dt,mode);
+        particles(dt,mode,t);
         gl.glDepthMask(true);
         gl.glDisable(GL_DEPTH_TEST);
     }
@@ -329,30 +334,38 @@ final class Scene {
         shader.dispose();
     }
 
-    void resetCamera(){camera.reset();}
+    void resetCamera(){
+        camera.reset();
+        particleClock=0;
+        smoke.clear();
+        boost.clear();
+    }
 
     float cameraDistance() {
         Race.Pose c=player.car;
         return camera.eye.dst(c.x,c.y,c.z);
     }
 
-    private static final class Particle {
-        float x,y,z,size,age,base,speed,v,rx,ry,ax=.03f,ay=.03f;
+    static final class Particle {
+        float x,y,z,size,depth,base,speed,v,rx,ry,ax=.03f,ay=.03f;
+        int born;
         boolean boost;
         Texture texture;
     }
-    private final Particle[] smoke=new Particle[250];
-    private int nextSmoke;
+    private final SmokePool smoke=new SmokePool(250,false,random),boost=new SmokePool(90,true,random);
     private Particle[] scenery, petals;
-    private Texture smokeImage, flower, treeA, treeB;
+    private Texture smokeImage, flower;
+    private Particle[] visible;
+    private int count;
+    private final Sort sort=new Sort();
+    private static final Comparator<Particle> BACK_TO_FRONT=(a,b)->Float.compare(b.depth,a.depth);
 
     private void initParticles(Road mountainFloor) {
-        smokeImage=image("smoke06.png");
-        for (int i=0;i<smoke.length;i++) {
-            Particle p=smoke[i]=new Particle();
-            p.age=1;
-            p.size=50+50*random.nextFloat();
-        }
+        smokeImage=new Texture(new SmokeAtlas());
+        smokeImage.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
+        images.put("smoke06.png",smokeImage);
+        textureBytes+=4L*smokeImage.getWidth()*smokeImage.getHeight();
+        visible=new Particle[smoke.pool.length+boost.pool.length+450+99];
         if (race.course==0) return;
         boolean mountain=race.course==1;
         CourseMesh[] markers=CourseMesh.load(mountain?"T2Blossoms":"T3Lights");
@@ -361,14 +374,12 @@ final class Scene {
             CourseMesh m=markers[i];
             Particle p=scenery[i]=new Particle();
             p.texture=image(m.materials[0]);
-            if (treeA==null) treeA=p.texture;
-            else if (treeA!=p.texture) treeB=p.texture;
             p.x=m.x; p.y=m.y; p.z=m.z;
             p.size=512;
             if (mountain) {
-                p.size=1500+1000*random.nextFloat();
+                p.size=1500+random.nextInt(1000);
                 float ground=floor(mountainFloor,p.x,p.y,p.z,5000);
-                if (ground>p.y-4900) p.y=ground+p.size*.48f;
+                if (ground>p.y-4900) p.y=ground+p.size*.5f;
             }
         }
         if (!mountain) return;
@@ -380,6 +391,7 @@ final class Scene {
             int j=(69+i/45)*3;
             float t=(i%45)/45f;
             Particle p=petals[i]=new Particle();
+            p.texture=flower;
             p.size=45;
             p.speed=6+random.nextFloat()*6;
             p.x=path[j]+t*(path[j+3]-path[j])+random.nextFloat()*200-100;
@@ -389,28 +401,120 @@ final class Scene {
         }
     }
 
-    private void emit(Vehicle vehicle) {
-        Race.Car c=vehicle.simulation;
-        if (!c.drift && c.skid==0 && c.boost<=30) return;
-        boolean extra=c.mph>75;
-        Race.Pose p0=vehicle.car;
-        pose.setToTranslation(p0.x,p0.y,p0.z).rotateRad(Vector3.Y,p0.yaw)
-                .rotateRad(Vector3.X,-p0.pitch).rotateRad(Vector3.Z,-p0.roll);
-        for (int i=0;i<(extra?4:2);i++) {
-            Particle p=smoke[nextSmoke];
-            nextSmoke=(nextSmoke+1)%smoke.length;
-            scratch.set((i%2==0?-1:1)*(vehicle.w-38),50-vehicle.h,100-vehicle.d+(i>=2?80:0)).mul(pose);
-            p.x=scratch.x; p.y=scratch.y; p.z=scratch.z;
-            p.age=0;
-            p.boost=c.name.equals("HachiRoku") && c.boost>0 && c.boost<=30;
+    // TextureAnimation.play keeps frame zero on the first nextTexture(). The
+    // 20-frame stage limit expires before the fifth of the twelve source images.
+    static int smokeFrame(int age) {
+        return max(0,(50+age*1000/60)/83-1);
+    }
+
+    // initFadeAni blurs three times on each axis and scales the expanded image
+    // back to 128. Build both material columns on load and on GL context restore.
+    static final class SmokeAtlas extends FileTextureData {
+        SmokeAtlas() {
+            super(Gdx.files.internal("img/smoke06.jpg"),null,Pixmap.Format.RGBA8888,false);
         }
+        @Override public int getWidth(){ return 256; }
+        @Override public int getHeight(){ return 512; }
+
+        @Override public Pixmap consumePixmap() {
+            Pixmap jpg=super.consumePixmap();
+            byte[] alpha=new byte[128*128];
+            int[] source=new int[alpha.length];
+            try (DataInputStream in=new DataInputStream(new InflaterInputStream(
+                    Gdx.files.internal("img/smoke06.alpha").read()))) {
+                in.readFully(alpha);
+                for(int i=0;i<alpha.length;i++) {
+                    int a=alpha[i]&255, grey=jpg.getPixel(i%128,i/128)>>>24;
+                    source[i]=a|((grey*a+127)/255<<16);
+                }
+            } catch(IOException e) { throw new IllegalStateException("Smoke opacity",e); }
+            finally { jpg.dispose(); }
+            Pixmap atlas=new Pixmap(256,512,Pixmap.Format.RGBA8888);
+            atlas.setBlending(Pixmap.Blending.None);
+            int[] pixels=new int[260*260],temp=new int[pixels.length];
+            for (int frame=0;frame<4;frame++) {
+                int r=round((frame+1)*128/24f),n=128+6*r;
+                Arrays.fill(pixels,0);
+                for(int y=0;y<128;y++) System.arraycopy(source,y*128,pixels,(y+3*r)*n+3*r,128);
+                for (int i=0;i<3;i++) {
+                    blur(pixels,temp,n,r);
+                    blur(temp,pixels,n,r);
+                }
+                for(int y=0;y<128;y++) for(int x=0;x<128;x++) {
+                    int value=pixels[((2*y+1)*n/256)*n+(2*x+1)*n/256];
+                    int a=value&255,grey=a==0?0:min(255,(value>>>16)*255/a);
+                    atlas.drawPixel(x,y+128*frame,grey*0x01010100|a);
+                    // ColorTransform is applied at source draw and again on rescale.
+                    int tint=0xff000000 | (135+grey/4)<<16 | grey/4<<8;
+                    atlas.drawPixel(x+128,y+128*frame,tint|a);
+                }
+            }
+            return atlas;
+        }
+
+        // Box filter and transpose. Separate 16-bit lanes for premultiplied
+        // monochrome and opacity keep the running sums independent.
+        static void blur(int[] src,int[] dst,int n,int radius) {
+            int width=2*radius+1;
+            for (int y=0;y<n;y++) {
+                int base=y*n,sum=0;
+                for (int x=-radius;x<n;x++) {
+                    if(x+radius<n) sum+=src[base+x+radius];
+                    if(x>radius) sum-=src[base+x-radius-1];
+                    if(x>=0) dst[x*n+y]=(((sum>>>16)+radius)/width<<16)|((sum&65535)+radius)/width;
+                }
+            }
+        }
+    }
+
+    static final class SmokePool {
+        final Particle[] pool;
+        int next;
+        SmokePool(int capacity,boolean boost,Random random) {
+            pool=new Particle[capacity];
+            for(int i=0;i<capacity;i++) {
+                Particle p=pool[i]=new Particle();
+                p.boost=boost;
+                p.size=50+random.nextInt(50);
+            }
+            clear();
+        }
+        void clear() {
+            next=0;
+            for(Particle p:pool) p.born=-21;
+        }
+        void emit(Race.Car c,Race.Pose pose,float t,boolean replay,int frame) {
+            if (!c.frontSkid && !c.rearSkid) return;
+            double cp=cos(pose.pitch),fx=sin(pose.yaw)*cp,fy=sin(pose.pitch),fz=cos(pose.yaw)*cp;
+            // Live adds the high speed pair before the fronts. Replay adds it last.
+            for (int pair=0;pair<3;pair++) {
+                boolean front=pair==(replay?1:2),extra=pair==(replay?2:1);
+                if(front ? !c.frontSkid : !c.rearSkid || extra && c.mph<=75) continue;
+                int offset=front?-150:50;
+                for(int i=front?0:2,end=i+2;i<end;i++) {
+                    Road.Wheel w=c.wheel(i);
+                    Road.V old=c.previousWheels[i];
+                    double dx=w.x-old.x,dy=w.y-old.y,dz=w.z-old.z;
+                    Particle p=pool[next];
+                    next=(next+1)%pool.length;
+                    p.x=(int)(old.x+dx*t+fx*offset+(extra?(replay?dx:w.vel.x):0));
+                    p.y=(int)(old.y+dy*t+fy*offset+(extra?(replay?dy:w.vel.y):0));
+                    p.z=(int)(old.z+dz*t+fz*offset+(extra?(replay?dz:w.vel.z):0));
+                    p.born=frame;
+                }
+            }
+        }
+    }
+
+    static boolean useBoost(Race.Car player) {
+        return player.name.equals("HachiRoku") && player.boost>0 && player.boost<=30;
     }
 
     private void scatter(Particle p) {
         Race.Car c=race.player;
         p.v*=.95f;
         float dx=p.x-c.x,dy=p.y-c.y,dz=p.z-c.z;
-        if (dx*dx+dy*dy+dz*dz<4000*4000 && p.v<2) p.v=50+random.nextFloat()*50;
+        if (dx*dx+dy*dy+dz*dz<player.d*player.d*81 && p.v<2) p.v=50+random.nextFloat()*50;
         if (random.nextFloat()>.95f) {
             p.ax=-.1f*random.nextFloat();
             p.ay=-.1f*random.nextFloat();
@@ -421,65 +525,88 @@ final class Scene {
         p.z-=(float)(cos(p.ry)*cos(p.rx))*p.speed;
     }
 
-    private void particles(float dt,int mode) {
+    private void particles(float dt,int mode,float t) {
+        int previousFrame=particleFrame;
         particleClock+=dt*60;
         while (particleClock>=1) {
             particleClock-=1;
+            particleFrame++;
             if (mode!=1) {
-                emit(player);
-                if (cpu!=null) emit(cpu);
+                // attachSmokeDecal checks the player's controller even for CPU smoke.
+                SmokePool selected=useBoost(race.player)?boost:smoke;
+                selected.emit(race.player,player.car,t,race.replaying,particleFrame);
+                if (cpu!=null) selected.emit(race.cpu,cpu.car,t,race.replaying,particleFrame);
             }
         }
-        if (scenery!=null) {
-            Gdx.gl.glDepthMask(true);
-            drawScenery(treeA);
-            if (treeB!=null) drawScenery(treeB);
-            Gdx.gl.glDepthMask(false);
-        }
+        count=0;
+        if (scenery!=null) for(Particle p:scenery) queue(p);
         if (petals!=null) {
-            int ticks=(int)frame-(int)((time-dt)*100);
+            // addModel(plane) leaves simulationMode false. The renderer calls
+            // Blossom.UPDATE once per visible frame, outside the physics loop.
             for (Particle p:petals) {
-                if (camera.eye.dst2(p.x,p.y,p.z)>36000f*36000f) continue;
-                for (int i=0;i<ticks;i++) scatter(p);
+                if (!queue(p)) continue;
+                for (int i=previousFrame;i<particleFrame;i++) scatter(p);
+                p.depth=camera.depth(p.x,p.y,p.z);
+            }
+        }
+        queueSmoke(smoke);
+        queueSmoke(boost);
+        sort.sort(visible,BACK_TO_FRONT,0,count);
+        Texture active=null;
+        for(int i=0;i<count;i++) {
+            Particle p=visible[i];
+            if(active!=p.texture || ptr==spriteVerts.length) flush(active);
+            active=p.texture;
+            if (active==flower) {
                 scratch.set(1,0,0).rotateRad(Vector3.Y,p.ry);
                 other.set(0,1,0).rotateRad(Vector3.X,p.rx).rotateRad(Vector3.Y,p.ry);
-                sprite(p,1f,WHITE,scratch,other);
+                sprite(p,1,scratch,other);
+            } else {
+                float aspect=active==smokeImage?1:active.getWidth()/(float)active.getHeight();
+                sprite(p,aspect,camera.right,camera.up);
             }
-            flush(flower);
         }
-        for (int i=0;i<smoke.length;i++) {
-            Particle p=smoke[(nextSmoke+i)%smoke.length];
-            if (p.age>=.2f) continue;
-            float alpha=1-p.age*5;
-            float tint=Color.toFloatBits(1f,p.boost?.6f:1f,p.boost?.25f:1f,alpha);
-            sprite(p,1,tint,camera.right,camera.up);
-            p.age+=dt;
-        }
-        flush(smokeImage);
+        flush(active);
     }
 
-    private void drawScenery(Texture texture) {
-        float aspect=texture.getWidth()/(float)texture.getHeight();
-        for (Particle p:scenery) {
-            if (p.texture!=texture || camera.eye.dst2(p.x,p.y,p.z)>36000f*36000f) continue;
-            sprite(p,aspect,WHITE,camera.right,race.course==1?Vector3.Y:camera.up);
+    private void queueSmoke(SmokePool smoke) {
+        for (Particle p:smoke.pool) {
+            if (particleFrame-p.born>20) continue;
+            p.texture=smokeImage;
+            queue(p);
         }
-        flush(texture);
+    }
+
+    private boolean queue(Particle p) {
+        p.depth=camera.depth(p.x,p.y,p.z);
+        // Petals are model planes. Other objects use Engine3D.transformSprite.
+        if (p.texture==flower ? p.depth<=75 || p.depth>50000 : p.depth<=100 || p.depth>=36000) return false;
+        scratch.set(p.x,p.y,p.z).sub(camera.eye);
+        float halfHeight=p.depth*.46630766f; // tan(50 degrees / 2)
+        float margin=p.texture==flower?p.size:p.size*.5f;
+        if(abs(scratch.dot(camera.up))>halfHeight+margin ||
+                abs(scratch.dot(camera.right))>halfHeight*camera.aspect+margin) return false;
+        visible[count++]=p;
+        return true;
     }
 
     private final Vector3 scratch=new Vector3(),other=new Vector3();
     private static final int[] CORNERS={0,1,2,2,3,0};
 
-    private void sprite(Particle p,float aspect,float tint,Vector3 right,Vector3 up) {
+    private void sprite(Particle p,float aspect,Vector3 right,Vector3 up) {
         for (int corner:CORNERS) {
             float u=corner==1 || corner==2 ? 1 : 0,v=corner>=2 ? 1 : 0;
             float a=(u-.5f)*p.size*aspect,b=(.5f-v)*p.size;
             spriteVerts[ptr++]=p.x+right.x*a+up.x*b;
             spriteVerts[ptr++]=p.y+right.y*a+up.y*b;
             spriteVerts[ptr++]=p.z+right.z*a+up.z*b;
+            if (p.texture==smokeImage) {
+                u=(u*127+.5f+(p.boost?128:0))/256;
+                v=(v*127+.5f+128*smokeFrame(particleFrame-p.born))/512;
+            }
             spriteVerts[ptr++]=u;
             spriteVerts[ptr++]=v;
-            spriteVerts[ptr++]=tint;
+            spriteVerts[ptr++]=WHITE;
         }
     }
 

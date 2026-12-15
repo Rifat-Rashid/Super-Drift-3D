@@ -28,6 +28,8 @@ final class Race {
     boolean checkpoint, crash, greatDrift, amazingDrift, donuts;
     private int frame, playback;
     private double pendingTicks;
+    private int ticksLeft;
+    private double skippedMs, displayPhase;
     int replayMs;
 
     Race(int course, String car, boolean arcade, boolean expert) {
@@ -57,11 +59,11 @@ final class Race {
             CourseMesh g=parts(id+(i==gates.length-1 ? "Goal" : "Checkpoint"+(i+1)))[0];
             gates[i]=new V(g.x,g.y,g.z);
         }
-        for (CourseMesh m:parts(course==0 ? "Track01Collision" : id+"Collision")) road.include(m);
         if (course==2) {
-            for (CourseMesh m:parts("T3TunnelRoad")) road.include(m);
             for (CourseMesh m:parts("T3City")) if (m.collision) road.include(m);
+            for (CourseMesh m:parts("T3TunnelRoad")) road.include(m);
         }
+        for (CourseMesh m:parts(course==0 ? "Track01Collision" : id+"Collision")) road.include(m);
         player=new Car(car,false);
         cpu=arcade ? new Car(course==0 ? "LanEvo" : course==1 ? "HachiRoku" : "Ferrari",true) : null;
         restart();
@@ -70,7 +72,8 @@ final class Race {
     void moveCamera(float[] from,float[] to,float radius) { road.clip(from,to,radius); }
 
     void restart() {
-        pendingTicks=0;
+        pendingTicks=skippedMs=displayPhase=0;
+        ticksLeft=0;
         lap=1;
         // CarStats starts in first. The first racing step compares the splines.
         position=1;
@@ -86,15 +89,30 @@ final class Race {
     // SushiTimer measures elapsed play time independently of physics. Limit the
     // work on a slow frame without giving a faster finish time for dropped ticks.
     int frameTicks(float seconds) {
-        pendingTicks+=seconds*100.0;
+        // Rumblesushi3D.processFrame caps the incoming interval, before accumulation.
+        double simulated=Math.min(.05,seconds);
+        pendingTicks+=simulated*100;
         int due=(int)(pendingTicks+1e-6);
         pendingTicks-=due;
-        if (due>15 && started && !finished && !replaying) {
-            int skipped=(due-15)*10;
+        if (seconds>simulated && started && !finished && !replaying) {
+            skippedMs+=(seconds-simulated)*1000;
+            int skipped=(int)(skippedMs+1e-4);
+            skippedMs-=skipped;
             timeMs+=skipped;
             lapMs+=skipped;
         }
-        return min(due,15);
+        ticksLeft=due;
+        return due;
+    }
+    // CarController02 counts interpolations, not physics steps. Count at most
+    // once per rendered frame and never faster than the original 60 Hz stage.
+    void rendered(float seconds) {
+        if (replaying) return;
+        displayPhase+=seconds*60.0;
+        if(displayPhase+1e-6<1) return;
+        displayPhase-=floor(displayPhase+1e-6);
+        player.checkFlip();
+        if(cpu!=null) cpu.checkFlip();
     }
     float fraction() { return (float)max(0,pendingTicks); }
     void resetVehicle() {
@@ -118,10 +136,11 @@ final class Race {
         syncPoses();
     }
     private void syncPoses() {
-        player.previous.set(player);
-        if (cpu!=null) cpu.previous.set(cpu);
+        player.snapshot();
+        if (cpu!=null) cpu.snapshot();
     }
     void tick(boolean up,boolean down,boolean left,boolean right,boolean shift) {
+        if (ticksLeft>0) ticksLeft--;
         syncPoses();
         checkpoint=crash=greatDrift=amazingDrift=donuts=false;
         if (replaying) {
@@ -137,16 +156,14 @@ final class Race {
             lapMs+=10;
         }
         player.up=up; player.down=down; player.left=left; player.right=right;
-        if (cpu!=null && player.center.distance2(cpu.center)<4000000) {
-            player.collide(cpu);
-            cpu.collide(player);
-        }
         player.step(shift);
         if (cpu!=null) {
             cpu.step(false);
-            if (started && !finished) {
-                position=cpu.finished || player.progress<cpu.progress ||
-                        player.progress==cpu.progress && player.aheadDistance>cpu.aheadDistance ? 2 : 1;
+            // calculatePosition runs after the frame's complete batch. CarStats
+            // has already frozen the previously displayed rank at the line.
+            if (started && !finished && ticksLeft==0) {
+                position=player.progress>cpu.progress ? 1 :
+                        player.progress<cpu.progress || cpu.finished || player.aheadDistance>cpu.aheadDistance ? 2 : 1;
             }
         }
         // CarReplay tests its interval counter before incrementing it, so the
@@ -193,6 +210,7 @@ final class Race {
         final boolean robot;
         float mph,rpm;
         int gear,boost,skid;
+        boolean frontSkid,rearSkid;
         boolean drift,finished,braking;
         boolean up,down,left,right;
         int gate,progress,index,stuck,completed;
@@ -202,10 +220,17 @@ final class Race {
         private double steerAngle,steering,driftAngle,throttle;
         private boolean reversing,forward,wall,roadContact,countering,great,amazing,spinning;
         private int gripCount,driftCount,holdL,holdR,tapL,tapR,wallCount;
-        private boolean cpuGas;
+        private int splineIndex;
 
         private final Wheel[] wheels={new Wheel(),new Wheel(),new Wheel(),new Wheel()};
+        final V[] previousWheels={new V(),new V(),new V(),new V()};
+        Wheel wheel(int index) { return wheels[index]; }
+        private void snapshot() {
+            previous.set(this);
+            for(int i=0;i<4;i++) previousWheels[i].set(wheels[i]);
+        }
         private final V center=new V(),rightAxis=new V(),upAxis=new V(),frontAxis=new V();
+        private final V gridVelocity=new V(),targetPosition=new V();
         private final V v=new V(),u=new V(),side=new V();
         private final Tape tape=new Tape();
 
@@ -227,8 +252,8 @@ final class Race {
             gripCount=driftCount=holdL=holdR=tapL=tapR=wallCount=0;
             steering=steerAngle=driftAngle=throttle=0;
             steer=mph=rpm=wheelTurn=0;
-            wall=roadContact=countering=great=amazing=spinning=cpuGas=false;
-            drift=finished=braking=false;
+            wall=roadContact=countering=great=amazing=spinning=false;
+            drift=finished=braking=frontSkid=rearSkid=false;
             place(startIndex,robot ? 1000 : 0,true);
         }
 
@@ -245,8 +270,9 @@ final class Race {
         }
 
         private void place(int i,int advance,boolean stop) {
-            index=i;
-            progress=completed*spline.length+i;
+            // resetVehicle seeds prevVertex and splineIndex together. Only a
+            // successful distance comparison updates totalSplineIndex (progress).
+            index=splineIndex=i;
             stuck=0;
             V at=spline[i];
             frontAxis.sub(spline[(i+1)%spline.length],at).unit();
@@ -262,9 +288,17 @@ final class Race {
             }
             up=down=left=right=false;
             if (stop) driveForce=acceleration=velocity=forwardForce=engineSpeed=rotation=0;
+            if (stop) gridVelocity.set(0,0,0);
             reversing=false; forward=true; gear=0;
             orient();
-            previous.set(this);
+            snapshot();
+        }
+
+        private void checkFlip() {
+            if (upAxis.y<0 && ++flipped>120) {
+                resetNearest();
+                flipped=0;
+            }
         }
 
         private void orient() {
@@ -286,23 +320,24 @@ final class Race {
 
         private void followSpline() {
             if (!started) {
-                if (robot) {
-                    if (random.nextDouble()>.9) cpuGas=!cpuGas;
-                    up=cpuGas;
-                }
+                if (robot && random.nextDouble()>.9) up=!up;
                 return;
             }
             if (finished) return;
             int next=(index+1)%spline.length;
             v.sub(spline[next],center);
             if (v.dot(v)<center.distance2(spline[index])) {
-                index=next;
-                if (index==0) completed++;
-                progress=completed*spline.length+index;
+                // The first advance retains the initial vertex pair for one
+                // more comparison. Subsequent advances move both ends.
+                index=splineIndex;
+                if (++splineIndex==spline.length) { splineIndex=0; completed++; }
+                progress=completed*spline.length+splineIndex;
                 stuck=0;
             }
-            double angle=angleTo(v);
-            int ahead=index+3;
+            // cpuSteering uses the old direction for steering and the updated
+            // splineIndex for braking. Overflow selects vertex zero.
+            double angle=robot ? angleTo(v) : 0;
+            int ahead=splineIndex+2;
             v.sub(spline[ahead>=spline.length ? 0 : ahead],center);
             aheadDistance=v.dot(v);
             if (robot) {
@@ -310,7 +345,7 @@ final class Race {
                 down=abs(angleTo(v))>.5 && mph>(course==2 ? 105 : 75) && forward;
                 up=!down;
             }
-            if (++stuck>600 && !drift) resetNearest();
+            if (++stuck>600 && (robot || !drift)) resetNearest();
         }
 
         private void checkGates() {
@@ -329,7 +364,6 @@ final class Race {
                 if (lap==laps) {
                     Race.this.finished=finished=true;
                     score=(int)(length*10000.0/timeMs);
-                    if (cpu!=null) position=cpu.finished ? 2 : 1;
                 } else {
                     lap++;
                     lapMs=0;
@@ -352,12 +386,18 @@ final class Race {
             driftAngle=0; driftCount=0;
         }
 
+        // A release can happen entirely between two simulation steps.
+        void releaseSteering(boolean leftSide) {
+            if (leftSide) { tapL+=20; holdL=0; }
+            else { tapR+=20; holdR=0; }
+        }
+
         private void turn(boolean shift) {
             double turnRate=up ? .06 : .063;
             if (left) { steerAngle-=turnRate; holdL++; }
-            else if (holdL>0) { tapL+=20; holdL=0; }
+            else if (holdL>0) releaseSteering(true);
             if (right && !left) { steerAngle+=turnRate; holdR++; }
-            else if (holdR>0) { tapR+=20; holdR=0; }
+            else if (!right && holdR>0) releaseSteering(false);
             steerAngle=max(-PI/4,min(PI/4,steerAngle*(left||right ? .92 : .9)));
             steering=steerAngle*max(.1,min(1-mph/100.0,mph>30 ? .2 : .45));
             if (drift && !countering) steering*=.85;
@@ -460,7 +500,7 @@ final class Race {
                 for (Wheel w:wheels) { w.vel.x*=.992; w.vel.z*=.992; }
             }
             turn(shift);
-            braking=down && !up;
+            braking=started && !finished && down && !up;
             int count=0;
             boolean wasWall=wall;
             wall=false;
@@ -504,9 +544,17 @@ final class Race {
             engine();
             forwardForce=wheels[0].vel.dot(frontAxis);
             wheelTurn=(float)((wheelTurn+forwardForce*.0075)%(2*PI));
+            // updateSoftBody sees only earlier cars in this tick's grid.
+            // UPDATE2 clears colliding just before that query on each car.
+            targetPosition.set(center).add(gridVelocity,1);
+            boolean contact=robot && carContact();
             for (Wheel w:wheels) road.move(w);
-            if (collision>0) collision--;
+            if (contact) {
+                if (collision==0) crash=true;
+                collision=100;
+            } else if (collision>0) collision--;
             velocity=wheels[0].vel.length();
+            gridVelocity.set(wheels[0].vel);
             mph=(float)(velocity*.9801);
             if (wheels[0].road || wheels[1].road) {
                 // Source axisRotation passes yAxis.y as both the Y and Z component.
@@ -535,34 +583,65 @@ final class Race {
                 }
             }
             orient();
-            if (upAxis.y<0 && ++flipped>400) { resetNearest(); flipped=0; }
-            skid=roadContact && (drift || boost>30) ? (wheels[0].sideForce>10 ? 2 : wheels[2].sideForce>10 ? 1 : 0) : 0;
+            boolean sliding=roadContact && (drift || boost>30);
+            frontSkid=sliding && wheels[0].sideForce>10;
+            rearSkid=sliding && wheels[2].sideForce>10;
+            skid=frontSkid ? 2 : rearSkid ? 1 : 0;
             checkGates();
         }
 
-        // Test both longitudinal wheel segments against the six faces of the other car.
-        private void collide(Car other) {
-            for (int axis=0;axis<3;axis++) {
-                V n=axis==0 ? other.rightAxis : axis==1 ? other.frontAxis : other.upAxis;
-                double half=(axis==0 ? other.width : axis==1 ? other.depth : other.height)/2;
-                for (int sign=-1;sign<=1;sign+=2) for (int i=0;i<2;i++) {
-                    V a=wheels[i],b=wheels[i+2];
-                    double da=sign*v.sub(a,other.center).dot(n)-half;
-                    double db=sign*u.sub(b,other.center).dot(n)-half;
-                    if (da*db>=0) continue;
-                    double t=da/(da-db);
-                    v.mul(1-t).add(u,t);
-                    if (abs(v.dot(other.rightAxis))>other.width/2+.01 ||
-                            abs(v.dot(other.frontAxis))>other.depth/2+.01 ||
-                            abs(v.dot(other.upAxis))>other.height/2+.01) continue;
-                    double impulse=sign*min(20,min(t,1-t)*sqrt(a.distance2(b))*.02);
+        // Building.init / Wall.init: front, back, right, left, ceiling, floor.
+        // Vertex bits select the positive X, Y and Z half extents respectively.
+        private final int[] triangles={
+                1,0,3, 2,3,0,   4,5,6, 7,6,5,   0,4,2, 6,2,4,
+                5,1,7, 3,7,1,   5,4,1, 0,1,4,   3,2,7, 6,7,2
+        };
+        private final V[] corners={new V(),new V(),new V(),new V(),new V(),new V(),new V(),new V()};
+        private final Road.Ray ray=new Road.Ray();
+        private final V faceNormal=new V();
+
+        private double bodyRadius() {
+            return .5*sqrt(width*width+height*height+depth*depth);
+        }
+
+        private void transformBox() {
+            // Building and Wall take int arguments, as does Model3D.moveTo.
+            int dx=(int)(width*.5),dy=(int)(height*.5),dz=(int)(depth*.5);
+            v.set((int)center.x,(int)center.y,(int)center.z);
+            for (int i=0;i<8;i++)
+                corners[i].set(0,0,0).add(rightAxis,(i&1)==0 ? -dx : dx)
+                        .add(upAxis,(i&2)==0 ? -dy : dy).add(frontAxis,(i&4)==0 ? -dz : dz)
+                        .add(v,1);
+        }
+
+        private boolean carContact() {
+            double range=bodyRadius()+player.bodyRadius();
+            if (targetPosition.distance2(player.targetPosition)>=range*range ||
+                    !Road.checksNeighbor(targetPosition,player.targetPosition)) return false;
+            transformBox();
+            player.transformBox();
+            // Both boxes stay fixed while the segment endpoints receive impulses.
+            return collide(player) | player.collide(this);
+        }
+
+        private boolean collide(Car other) {
+            boolean hit=false;
+            for (int j=0;j<triangles.length;j+=3) {
+                V a=other.corners[triangles[j]],b=other.corners[triangles[j+1]],c=other.corners[triangles[j+2]];
+                V n=faceNormal.cross(v.sub(b,a),u.sub(c,b)).unit();
+                for (int i=0;i<4;i++) {
+                    // Left and right rear-to-front, then both reversed.
+                    V from=wheels[i^2],to=wheels[i];
+                    if (!ray.intersects(a,b,c,n,from,to)) continue;
+                    double distance=sqrt(min(ray.hit.distance2(to),ray.hit.distance2(from)));
+                    double impulse=min(20,distance*.02);
                     for (Wheel w:wheels) { w.vel.add(n,impulse); w.add(n,impulse); }
                     for (Wheel w:other.wheels) { w.vel.add(n,-impulse); w.add(n,-impulse); }
-                    if (collision==0) crash=true;
-                    collision=other.collision=100;
+                    hit=true;
                     break;
                 }
             }
+            return hit;
         }
     }
 
@@ -638,6 +717,8 @@ final class Race {
             car.forwardForce=data[p++]/750.0;
             car.wheelTurn=(float)((car.wheelTurn+car.forwardForce*.0075)%(2*PI));
             car.skid=data[p];
+            car.frontSkid=car.skid==2;
+            car.rearSkid=car.skid>0;
             car.boost=0;
             car.drift=car.skid>0;
             car.orient();

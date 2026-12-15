@@ -58,37 +58,44 @@ public final class DriftGame extends ApplicationAdapter {
         demo=false;camera=0;change(MAIN);
     }
     private void load(){
-        audio.play("startup");change(LOADING);loaded=System.nanoTime();
+        audio.play("startup");audio.beginFade();change(LOADING);loaded=System.nanoTime();
     }
     private void start(){
         race=new Race(track,car,arcade,expert);
         scene=new Scene(race);
-        audio.volume(.15f);audio.music(SONG[track]);
-        countdown=0;resetClock=true;
-        change(COUNTDOWN);
+        beginCountdown();
         Gdx.app.log("SuperDrift","Course "+track+" ready after "+(System.nanoTime()-loaded)/1000000+"ms incl music fade");
     }
     private void restart(){
+        if(state==COUNTDOWN)return;
         if(demo){home();return;}
-        race.restart();scene.resetCamera();countdown=0;resetClock=true;
-        audio.stopCars();audio.stop("s321b");audio.volume(.15f);
+        race.restart();scene.resetCamera();
+        audio.stopCars();audio.stop("s321b");
+        beginCountdown();
+    }
+    private void beginCountdown(){
+        camera=0;
+        countdown=0;resetClock=true;
+        audio.volume(.15f);audio.music(SONG[track]);
         change(COUNTDOWN);
     }
     private void pauseGame(){
         if(state==PAUSED){
             state=beforePause;
-            if(state==COUNTDOWN)audio.pauseCountdown(false);
             ui.clear();pending=null;resetClock=true;
-        }else if(state==RACING || state==COUNTDOWN || state==REPLAY){
+        }else if(state==RACING || state==REPLAY && !demo){
             beforePause=state;state=PAUSED;ui.clear();pending=null;audio.stopCars();
-            if(beforePause==COUNTDOWN)audio.pauseCountdown(true);
         }
     }
     @Override public void pause(){
+        if(state==COUNTDOWN)audio.pauseCountdown(true);
         if(state!=PAUSED)pauseGame();
         audio.pause();
     }
-    @Override public void resume(){resetClock=true;audio.resume();}
+    @Override public void resume(){
+        resetClock=true;audio.resume();
+        if(state==COUNTDOWN)audio.pauseCountdown(false);
+    }
     private void back(){
         pending=null;
         switch(state){
@@ -146,17 +153,26 @@ public final class DriftGame extends ApplicationAdapter {
         if(action==null || pending!=null)return;
         switch(action){
             case FPS60:case FPS120:
-            case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:case MORE:case PREV:case NEXT:
-            case BACK:case RESUME:act(action);break;
+            case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:
+                act(action);break;
+            case MORE:audio.play("powerup01");act(action);break;
             default:
                 if(action==Action.FERRARI && !records.unlocked()){hint=3;return;}
                 pending=action;pulse=0;audio.play("powerup01");
         }
     }
     private final class Controls extends InputAdapter {
+        private final int[] steering=new int[Gdx.input.getMaxPointers()];
+        private boolean driving(){return !demo && (state==RACING || state==COUNTDOWN);}
+        private void movePointer(int pointer,int zone){
+            int old=steering[pointer];
+            steering[pointer]=zone;
+            if(driving() && old!=0 && old!=zone)race.player.releaseSteering(old==LEFT);
+        }
         @Override public boolean touchDown(int x,int y,int pointer,int button){
             float px=art.x(x),py=art.y(y);
-            if(demo && (state==REPLAY || state==COUNTDOWN)){home();return true;}
+            steering[pointer]=driving()?hud.steeringZone(px,py):0;
+            if(demo && state==REPLAY){home();return true;}
             ui.point(px,py);
             click(ui.at(px,py));
             return true;
@@ -164,7 +180,14 @@ public final class DriftGame extends ApplicationAdapter {
         @Override public boolean mouseMoved(int x,int y){
             ui.point(art.x(x),art.y(y));return true;
         }
-        @Override public boolean touchUp(int x,int y,int pointer,int button){ui.point(-1000,-1000);return true;}
+        @Override public boolean touchDragged(int x,int y,int pointer){
+            movePointer(pointer,hud.steeringZone(art.x(x),art.y(y)));
+            return true;
+        }
+        @Override public boolean touchUp(int x,int y,int pointer,int button){
+            movePointer(pointer,0);
+            ui.point(-1000,-1000);return true;
+        }
         @Override public boolean keyDown(int key){
             // The predictive Back callback in libGDX emits only a key-down event.
             if(key!=Keys.BACK)return false;
@@ -174,6 +197,8 @@ public final class DriftGame extends ApplicationAdapter {
             if(demo && state==REPLAY){home();return true;}
             switch(key){
                 case Keys.BACK:return true;
+                case Keys.LEFT:case Keys.A:if(driving())race.player.releaseSteering(true);break;
+                case Keys.RIGHT:case Keys.D:if(driving())race.player.releaseSteering(false);break;
                 case Keys.ESCAPE:back();break;
                 case Keys.P:pauseGame();break;
                 case Keys.C:if(race!=null)act(Action.CAMERA);break;
@@ -190,19 +215,23 @@ public final class DriftGame extends ApplicationAdapter {
     private void simulate(int mask){
         race.tick((mask&UP)!=0,(mask&DOWN)!=0,(mask&LEFT)!=0,(mask&RIGHT)!=0,(mask&SHIFT)!=0);
         audio.events(race);
-        if(state==COUNTDOWN){
-            // s321b has about 77 ms of leading encoder delay on SoundPool.
-            if(++countdown==92)audio.play("s321b");
-            if(countdown==500){
-                audio.stop("s321b");audio.volume(.75f);
-                race.start();
-                if(demo){race.attract();change(REPLAY);}
-                else change(RACING);
-            }
-        }else if(state==RACING && race.finished){
+        if(state==RACING && race.finished){
             ui.page=0;
             records.result(track,arcade,race.position,race.timeMs,car);
             change(RESULT);
+        }
+    }
+    // MultiText is an interval timer. A slow frame can drop physics updates
+    // without delaying the cue or extending the five-second start sequence.
+    private void updateCountdown(){
+        int now=(int)(elapsed*100);
+        if(countdown<92 && now>=92 && now<500)audio.play("s321b");
+        countdown=now;
+        if(countdown>=500){
+            audio.stop("s321b");audio.volume(.75f);
+            race.start();
+            if(demo){race.attract();change(REPLAY);}
+            else change(RACING);
         }
     }
     @Override public void render(){
@@ -210,16 +239,16 @@ public final class DriftGame extends ApplicationAdapter {
         float dt=Math.min(.15f,interval);
         resetClock=false;
         time+=dt;hint-=dt;
-        if(state!=PAUSED)elapsed+=dt;
+        if(state!=PAUSED)elapsed+=state==LOADING || state==COUNTDOWN?interval:dt;
         if(pending!=null && (pulse+=dt)>=55f/60){
             Action go=pending;pending=null;act(go);
         }
         if(state==SPONSOR && elapsed>=182f/60)act(Action.PLAY);
-        if(state==MAIN && elapsed>15 && pending==null)act(Action.DEMO);
-        if(state==LOADING){
-            audio.volume(Math.max(.09f,.75f-.6f*elapsed));
-            if(elapsed>=1.1f)start();
+        if(state==MAIN && elapsed>15 && pending==null){
+            change(HELP);
+            click(Action.DEMO);
         }
+        if(state==LOADING && audio.fadeComplete(elapsed))start();
         GL20 gl=Gdx.gl;
         gl.glViewport(0,0,Gdx.graphics.getWidth(),Gdx.graphics.getHeight());
         gl.glClearColor(0,0,0,1);
@@ -230,6 +259,8 @@ public final class DriftGame extends ApplicationAdapter {
                 int held=(state==RACING || state==COUNTDOWN) && !demo?hud.input(expert):0;
                 int ticks=resetClock?0:race.frameTicks(interval);
                 for(int i=0;i<ticks;i++)simulate(held);
+                if(state==COUNTDOWN)updateCountdown();
+                if(!resetClock)race.rendered(interval);
             }
             scene.draw(camera,state==PAUSED?0:dt,fps==120);
             if(state!=PAUSED)audio.drive(race,scene.cameraDistance());

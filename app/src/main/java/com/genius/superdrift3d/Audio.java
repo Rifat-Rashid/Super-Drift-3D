@@ -27,6 +27,7 @@ final class Audio {
     private Music song;
     private int index, plays;
     private float volume = .75f;
+    private float fadeStart;
     private boolean paused;
     private long countdownVoice=-1;
     boolean musicOn = true, soundOn = true;
@@ -87,6 +88,17 @@ final class Audio {
         if (song != null) song.setVolume(volume);
     }
     void changeVolume(float delta) { volume(volume + delta); }
+    void beginFade() { fadeStart=volume; }
+    // MP3Player.fade changes the channel's transform every 33.3 ms.
+    static float fadedGain(float start,float seconds) {
+        return Math.max(0,start-.02f*(int)(seconds/.0333f));
+    }
+    boolean fadeComplete(float seconds) {
+        if(seconds<.0333f) return false;
+        float gain=fadedGain(fadeStart,seconds);
+        if(song!=null) song.setVolume(gain);
+        return gain<.1f;
+    }
     void toggleMusic() { musicOn = !musicOn; syncMusic(); }
     void toggleSound() {
         soundOn = !soundOn;
@@ -175,12 +187,12 @@ final class Audio {
                 engine.pause();
                 revving = false;
             }
-            if (car.skid > 0 && !sliding && skidData != null) {
+            if (car.rearSkid && !sliding && skidData != null) {
                 if (skid == null) skid = track(skidData, 2, 20);
                 skid.setVolume(.25f);
                 skid.play();
                 sliding = true;
-            } else if (car.skid <= 0) {
+            } else if (!car.rearSkid) {
                 stopSkid();
             }
         }

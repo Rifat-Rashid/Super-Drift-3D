@@ -103,6 +103,88 @@ public class SceneTest {
         }
     }
 
+    @Test public void smokeUsesLiveContactsAndReplayWheelDisplacement() {
+        Race race=new Race(1,"HachiRoku",true,false,this::open,new Random(421));
+        Race.Car c=race.player;
+        c.yaw=c.pitch=0;
+        c.mph=90;
+        c.drift=true;
+        Scene.SmokePool pool=new Scene.SmokePool(250,false,new Random(10));
+        pool.emit(c,c,1,false,0);
+        assertEquals("Drift without tire contact",0,pool.next);
+        for(int i=0;i<4;i++) {
+            c.previousWheels[i].set(i,10,i<2?300:0);
+            c.wheel(i).set(i,10,i<2?320:20);
+            c.wheel(i).vel.set(5,2,19);
+        }
+        c.frontSkid=true;
+        pool.emit(c,c,.5f,false,1);
+        assertEquals(2,pool.next);
+        assertEquals(160,pool.pool[0].z,0);
+        c.rearSkid=true;
+        pool.clear();
+        pool.emit(c,c,1,false,2);
+        assertEquals(6,pool.next);
+        assertEquals(70,pool.pool[0].z,0);
+        assertEquals(89,pool.pool[2].z,0);
+        assertEquals(7,pool.pool[2].x,0);
+        assertEquals(170,pool.pool[4].z,0);
+        pool.clear();
+        pool.emit(c,c,1,true,3);
+        assertEquals(6,pool.next);
+        assertEquals(170,pool.pool[2].z,0);
+        assertEquals(90,pool.pool[4].z,0);
+        assertEquals(2,pool.pool[4].x,0);
+        c.mph=75;
+        pool.emit(c,c,1,true,4);
+        assertEquals(10,pool.next);
+        c.boost=31;
+        assertFalse(Scene.useBoost(c));
+        c.boost=30;
+        assertTrue(Scene.useBoost(c));
+    }
+
+    @Test public void smokeBlurPreservesSeparateAlphaAndGreyChannels() {
+        int[] src=new int[49],tmp=new int[49];
+        src[24]=90<<16|117;
+        Scene.SmokeAtlas.blur(src,tmp,7,1);
+        Scene.SmokeAtlas.blur(tmp,src,7,1);
+        for(int i=0;i<49;i++) {
+            boolean covered=Math.abs(i%7-3)<=1 && Math.abs(i/7-3)<=1;
+            assertEquals(covered?10<<16|13:0,src[i]);
+        }
+        assertEquals(0,Scene.smokeFrame(0));
+        assertEquals(0,Scene.smokeFrame(6));
+        assertEquals(1,Scene.smokeFrame(7));
+        assertEquals(3,Scene.smokeFrame(20));
+    }
+
+    @Test public void bankedChaseAndInsideCameraUseTheVehicleAxes() {
+        Race race=new Race(1,"FC",true,false,this::open,new Random(22));
+        Race.Car c=race.player;
+        c.x=c.y=c.z=c.yaw=0;
+        c.pitch=.25f;
+        c.roll=.6f;
+        ChaseCamera camera=new ChaseCamera();
+        camera.update(race,2,1/60f,750f/422);
+        assertEquals(-1000*Math.sin(.25)+250*Math.cos(.25)*Math.cos(.6),camera.eye.y,.001);
+        assertEquals(-1000*Math.cos(.25),camera.eye.z,.001);
+        camera.update(race,1,1/60f,750f/422);
+        assertEquals(100,camera.eye.y,0);
+        assertEquals(Math.cos(.25)*Math.cos(.6),camera.up.y,.001);
+        assertEquals(100,camera.depth(0,100+100*(float)Math.sin(.25),100*(float)Math.cos(.25)),.001);
+        Vector3 near=new Vector3(0,100+100*(float)Math.sin(.25),100*(float)Math.cos(.25));
+        assertEquals(-1,near.prj(camera.projection).z,.001);
+    }
+
+    @Test public void introLightGradientUsesTheThreeAuthoredStops() {
+        float[] gold=Intro.ramp(0xffb50e,90,81);
+        // Packed vertex colours are ABGR. libGDX reserves the low alpha bit.
+        assertEquals(0xfe022230,Float.floatToRawIntBits(gold[0]));
+        assertEquals(0xfe0eb5ff,Float.floatToRawIntBits(gold[223]));
+        assertEquals(0xfee6f7ff,Float.floatToRawIntBits(gold[255]));
+    }
+
     @Test public void framingSurvivesHillsAndWideViewport() {
         Vector3 v=new Vector3();
         for (int course=0; course<3; course++) {

@@ -12,57 +12,87 @@ final class ChaseCamera {
     private final Vector3 target = new Vector3(), forward = new Vector3();
     private final float[] from = new float[3], to = new float[3];
     private float dist = 3000, clock, yaw, pitch;
-    float skyYaw, skyPitch;
+    private float fixedYaw, fixedPitch, hoverSkyYaw, hoverSkyPitch;
+    float skyYaw, skyPitch, aspect;
     private int lastMode = -1;
 
     private static float angle(float radians) {
         return (float)atan2(sin(radians),cos(radians));
     }
 
-    void reset(){ lastMode=-1;dist=3000;clock=0; }
+    void reset(){ lastMode=-1;dist=3000;clock=fixedYaw=fixedPitch=skyYaw=skyPitch=0; }
+
+    float depth(float x,float y,float z) {
+        return (x-eye.x)*forward.x+(y-eye.y)*forward.y+(z-eye.z)*forward.z;
+    }
 
     void update(Race race, int mode, float dt, float aspect) {
         update(race,race.player,mode,dt,aspect,false);
     }
 
     void update(Race race, Race.Pose car, int mode, float dt, float aspect, boolean smooth) {
+        this.aspect=aspect;
         target.set(car.x, car.y, car.z);
         float cp = (float)cos(car.pitch);
         forward.set((float)sin(car.yaw)*cp,(float)sin(car.pitch),(float)cos(car.yaw)*cp);
-        boolean change = lastMode != mode;
-        if (change || eye.dst2(target) > 10000f*10000f) {
+        float tilt=race.attractMode ? 0 : car.pitch*.5f;
+        // Keep the fixed chase pose when switching back to hover, as in changeCamType.
+        if (lastMode<0 || eye.dst2(target) > 10000f*10000f || (lastMode==1 && mode==0)) {
             eye.set(target).mulAdd(forward, -1000);
-            yaw = car.yaw;
-            pitch = car.pitch;
+            skyYaw = yaw = car.yaw;
+            skyPitch = pitch = car.pitch;
             if (lastMode != -1) dist = 1000;
-            lastMode = mode;
         }
-        clock += dt * 60;
-        while (clock >= 1 || (smooth && clock>0)) {
-            float step=min(1,clock);
-            clock-=step;
-            if (mode == 0) hover(race,car.pitch,step);
+        if (mode==1 && lastMode!=1) {
+            hoverSkyYaw=skyYaw; hoverSkyPitch=skyPitch;
+            skyPitch+=.5f;
         }
+        if (lastMode==1 && mode==2) {
+            skyYaw=hoverSkyYaw; skyPitch=hoverSkyPitch;
+        }
+        lastMode=mode;
         if (mode == 1) {
             eye.set(target).add(0,100,0);
             yaw = car.yaw;
             pitch = car.pitch;
         } else if (mode == 2) {
-            eye.set(target).mulAdd(forward,-1000).add(0,250 * cp,0);
+            // Hover.fixedChase2 lifts only world Y, by target.yAxis.y * 250.
+            eye.set(target).mulAdd(forward,-1000).add(0,250*cp*(float)cos(car.roll),0);
             yaw = car.yaw;
-            pitch = (float)atan2(target.y-eye.y,1000*cp) + (race.attractMode ? 0 : car.pitch*.5f);
+            pitch = (float)atan2(target.y-eye.y,1000*cp) + tilt;
         }
-        if (mode!=1) {
-            // Extreme grades otherwise put the roof at the bottom of the viewport.
-            // Retain the original follow dynamics within this framing limit.
+        clock += dt * 60;
+        while (clock >= 1 || (smooth && clock>0)) {
+            float step=min(1,clock);
+            clock-=step;
+            if (mode == 0) {
+                float oldYaw=yaw,oldPitch=pitch;
+                hover(race,car.pitch,step);
+                skyYaw+=angle(yaw-oldYaw);
+                skyPitch+=pitch-oldPitch;
+            } else if (mode == 1) {
+                // Inside uses the car matrix for geometry, but smooths the sky.
+                skyYaw+=angle(yaw-skyYaw)*gain(.3f,step);
+                skyPitch+=(pitch+tilt+.5f-skyPitch)*gain(.1f,step);
+            } else {
+                float limit=.12f*step;
+                float turn=max(-limit,min(limit,angle(yaw-fixedYaw)*gain(.5f,step)));
+                float rise=(pitch-fixedPitch)*gain(.1f,step);
+                fixedYaw+=turn; fixedPitch+=rise;
+                skyYaw+=turn; skyPitch+=rise;
+            }
+        }
+        if (mode==0) {
+            // A reset can put the target behind the camera. Restrict only extreme
+            // errors, retaining the native lag over normal banks and approaches.
             float dx=target.x-eye.x, dz=target.z-eye.z;
             float centre=(float)atan2(target.y-eye.y,hypot(dx,dz));
-            pitch=max(centre-.16f,min(centre+.05f,pitch));
-            float heading=angle((float)atan2(dx,dz)-yaw);
-            yaw+=heading-max(-.28f,min(.28f,heading));
+            float turn=angle((float)atan2(dx,dz)-yaw);
+            float correction=turn-max(-.42f,min(.42f,turn));
+            float rise=max(centre-.245f,min(centre+.245f,pitch))-pitch;
+            yaw+=correction; skyYaw+=correction;
+            pitch+=rise; skyPitch+=rise;
         }
-        skyYaw += angle(yaw-skyYaw);
-        skyPitch = pitch + (mode == 1 ? .5f : 0);
         cp = (float)cos(pitch);
         forward.set((float)sin(yaw)*cp, (float)sin(pitch), (float)cos(yaw)*cp);
         right.set((float)cos(yaw),0,(float)-sin(yaw));
@@ -72,7 +102,7 @@ final class ChaseCamera {
             up.set(forward).crs(right);
         }
         view.setToLookAt(forward, up).translate(-eye.x, -eye.y, -eye.z);
-        projection.setToProjection(30,50000,50,aspect);
+        projection.setToProjection(100,50000,50,aspect);
         // libGDX's -Z-forward camera flips X when looking along positive Z.
         projection.val[Matrix4.M00] *= -1;
         projection.mul(view);
