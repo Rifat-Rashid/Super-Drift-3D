@@ -1,8 +1,4 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/black" />
-    <item>
-        <inset android:drawable="@drawable/badge"
-            android:insetLeft="10%" android:insetRight="10%"
-            android:insetTop="39.65%" android:insetBottom="39.65%" />
-    </item>
-</layer-list>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/launcher_art"
+    android:filter="true"
+    android:gravity="fill" />

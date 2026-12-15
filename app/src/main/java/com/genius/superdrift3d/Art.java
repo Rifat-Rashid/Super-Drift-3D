@@ -82,7 +82,7 @@ final class Art {
         t.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
         return t;
     }
-    // The tachometer and launcher share the original SD3D badge.
+    // Keep the original SD3D badge on the tachometer.
     private Texture badge(){
         Bitmap badge=android.graphics.BitmapFactory.decodeResource(
                 ((Context)Gdx.app).getResources(),R.drawable.badge);
