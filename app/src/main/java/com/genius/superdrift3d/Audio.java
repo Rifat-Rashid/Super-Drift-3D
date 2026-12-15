@@ -28,6 +28,7 @@ final class Audio {
     private int index, plays;
     private float volume = .75f;
     private boolean paused;
+    private long countdownVoice=-1;
     boolean musicOn = true, soundOn = true;
 
     Audio() {
@@ -46,6 +47,7 @@ final class Audio {
                 // DefineSound seek and sample count in 44.1 kHz source frames.
                 motorData = decode(files, "engineSound2", 1677, 83001, 1);
                 skidData = decode(files, "skid2", 1685, 89930, 2);
+                Gdx.app.log("SuperDrift", "Car loops ready");
             } catch (IOException | RuntimeException ex) {
                 Gdx.app.error("SuperDrift", "Unable to prepare the car loops", ex);
             }
@@ -89,6 +91,7 @@ final class Audio {
     void toggleSound() {
         soundOn = !soundOn;
         if (!soundOn) {
+            countdownVoice=-1;
             stopCars();
             for (Sound fx : effects.values()) fx.stop();
         }
@@ -99,15 +102,32 @@ final class Audio {
         Sound fx = effects.get(name);
         if (fx == null) return;
         fx.stop(); // Re-trigger only this channel. Other voices continue.
-        fx.play("s321b".equals(name) ? .75f : .95f);
+        if ("s321b".equals(name)) countdownVoice=fx.play(.75f);
+        else fx.play(.95f);
+    }
+
+    void pauseCountdown(boolean hold) {
+        if (countdownVoice<0) return;
+        Sound voice=effects.get("s321b");
+        if (hold) voice.pause(countdownVoice);
+        else if (MainActivity.hasAudioFocus()) voice.resume(countdownVoice);
     }
 
     void stop(String name) {
+        if ("s321b".equals(name)) countdownVoice=-1;
         Sound fx = effects.get(name);
         if (fx != null) fx.stop();
     }
 
-    void drive(Race r) {
+    // Preserve one-shots even when multiple physics ticks share a frame.
+    void events(Race r) {
+        if (r.checkpoint) play("checkpoint");
+        if (r.amazingDrift) play("drift2");
+        else if (r.greatDrift) play("drift1");
+        if (r.donuts) play("donuts");
+    }
+
+    void drive(Race r, float cameraDistance) {
         if (!soundOn || paused || !MainActivity.hasAudioFocus()) {
             stopCars();
             return;
@@ -118,13 +138,8 @@ final class Audio {
             float x = r.player.x - r.cpu.x, y = r.player.y - r.cpu.y, z = r.player.z - r.cpu.z;
             rival.update(r.cpu, (float) Math.sqrt(x*x + y*y + z*z));
         }
-        if (r.checkpoint) play("checkpoint");
-        if (r.amazingDrift) play("drift2");
-        else if (r.greatDrift) play("drift1");
-        if (r.donuts) play("donuts");
     }
 
-    float cameraDistance;
     void stopCars() { player.stop(); rival.stop(); }
     void pause() { paused = true; stopCars(); syncMusic(); }
     void resume() { paused = false; syncMusic(); }
@@ -142,12 +157,16 @@ final class Audio {
     private final class Motor {
         AudioTrack engine, skid;
         boolean revving, sliding;
+        int rate;
+        float gain=-1;
 
         void update(Race.Car car, float distance) {
             if (distance < 5000 && motorData != null) {
                 if (engine == null) engine = track(motorData, 1, -1);
-                engine.setVolume(.65f * (1 - distance / 5000f));
-                engine.setPlaybackRate(Math.round(44100 * (.1f + 1.5f * car.rpm / 7700f)));
+                float volume=.65f * (1 - distance / 5000f);
+                int hz=Math.round(44100 * (.1f + 1.5f * car.rpm / 7700f));
+                if (gain!=volume) engine.setVolume(gain=volume);
+                if (rate!=hz) engine.setPlaybackRate(rate=hz);
                 if (!revving) {
                     engine.play();
                     revving = true;
@@ -213,8 +232,10 @@ final class Audio {
             int skip = skipFrames * channels * 2, written = 0;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean end = false;
-            long deadline = SystemClock.uptimeMillis() + 5000;
-            while (written < data.length && SystemClock.uptimeMillis() < deadline) {
+            // A slow device can take more than five seconds in total. Only time
+            // out when the codec stops delivering PCM, including the seek prefix.
+            long lastOutput = SystemClock.uptimeMillis();
+            while (written < data.length) {
                 if (!end) {
                     int in = codec.dequeueInputBuffer(2000);
                     if (in >= 0) {
@@ -226,8 +247,12 @@ final class Audio {
                     }
                 }
                 int out = codec.dequeueOutputBuffer(info, 2000);
-                if (out < 0) continue;
+                if (out < 0) {
+                    if (SystemClock.uptimeMillis() - lastOutput > 5000) break;
+                    continue;
+                }
                 if (info.size > 0) {
+                    lastOutput = SystemClock.uptimeMillis();
                     ByteBuffer pcm = codec.getOutputBuffer(out);
                     int drop = Math.min(info.size, skip);
                     skip -= drop;

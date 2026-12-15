@@ -27,6 +27,7 @@ final class Race {
     boolean started, finished, replaying, attractMode;
     boolean checkpoint, crash, greatDrift, amazingDrift, donuts;
     private int frame, playback;
+    private double pendingTicks;
     int replayMs;
 
     Race(int course, String car, boolean arcade, boolean expert) {
@@ -69,8 +70,10 @@ final class Race {
     void moveCamera(float[] from,float[] to,float radius) { road.clip(from,to,radius); }
 
     void restart() {
+        pendingTicks=0;
         lap=1;
-        position=arcade ? 2 : 1;
+        // CarStats starts in first. The first racing step compares the splines.
+        position=1;
         score=timeMs=lapMs=frame=replayMs=0;
         started=finished=replaying=attractMode=false;
         checkpoint=crash=greatDrift=amazingDrift=donuts=false;
@@ -79,6 +82,20 @@ final class Race {
         if (cpu!=null) cpu.restart();
     }
     void start() { started=true; }
+
+    // SushiTimer measures elapsed play time independently of physics. Limit the
+    // work on a slow frame without giving a faster finish time for dropped ticks.
+    int frameTicks(float seconds) {
+        pendingTicks+=seconds*100.0;
+        int due=(int)(pendingTicks+1e-6);
+        pendingTicks-=due;
+        if (due>15 && started && !finished && !replaying) {
+            int skipped=(due-15)*10;
+            timeMs+=skipped;
+            lapMs+=skipped;
+        }
+        return min(due,15);
+    }
     void resetVehicle() {
         if (started && !finished && !replaying) player.resetNearest();
     }
@@ -126,10 +143,13 @@ final class Race {
         }
         // CarReplay tests its interval counter before incrementing it, so the
         // initial five ticks build up to the first sample on tick six.
-        if (started && ++frame>5 && frame%5==1 && frame<=60000) {
+        if (started && ++frame>5 && frame%5==1 && frame<=60000 && timeMs<600000) {
             player.tape.record(player);
-            if (cpu!=null) cpu.tape.record(cpu);
+            if (cpu!=null && (!cpu.finished || cpu.velocity>=2)) cpu.tape.record(cpu);
         }
+        // CarController02.slowCar uses front wheel speed in model units, before
+        // the conversion to mph. Let the vehicle coast past the line first.
+        if (finished && player.velocity<2) replay();
     }
 
     private static final double[] RATIOS={0,3.587,2.022,1.384,1,0.861};

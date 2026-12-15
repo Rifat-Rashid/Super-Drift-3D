@@ -30,7 +30,6 @@ public final class DriftGame extends ApplicationAdapter {
     boolean arcade=true,expert,demo;
     float elapsed,time,hint,pulse;
     Action pending;
-    private double debt;
     private boolean resetClock;
     private long loaded;
     @Override public void create(){
@@ -59,23 +58,24 @@ public final class DriftGame extends ApplicationAdapter {
         race=new Race(track,car,arcade,expert);
         scene=new Scene(race);
         audio.volume(.15f);audio.music(SONG[track]);
-        countdown=0;debt=0;resetClock=true;
+        countdown=0;resetClock=true;
         change(COUNTDOWN);
         Gdx.app.log("SuperDrift","Course "+track+" ready after "+(System.nanoTime()-loaded)/1000000+"ms incl music fade");
     }
     private void restart(){
         if(demo){home();return;}
-        race.restart();scene.resetCamera();countdown=0;debt=0;
+        race.restart();scene.resetCamera();countdown=0;resetClock=true;
         audio.stopCars();audio.stop("s321b");audio.volume(.15f);
         change(COUNTDOWN);
     }
     private void pauseGame(){
         if(state==PAUSED){
             state=beforePause;
+            if(state==COUNTDOWN)audio.pauseCountdown(false);
             ui.clear();pending=null;resetClock=true;
         }else if(state==RACING || state==COUNTDOWN || state==REPLAY){
             beforePause=state;state=PAUSED;ui.clear();pending=null;audio.stopCars();
-            if(beforePause==COUNTDOWN)audio.stop("s321b");
+            if(beforePause==COUNTDOWN)audio.pauseCountdown(true);
         }
     }
     @Override public void pause(){
@@ -177,7 +177,7 @@ public final class DriftGame extends ApplicationAdapter {
     }
     private void simulate(int mask){
         race.tick((mask&UP)!=0,(mask&DOWN)!=0,(mask&LEFT)!=0,(mask&RIGHT)!=0,(mask&SHIFT)!=0);
-        audio.drive(race);
+        audio.events(race);
         if(state==COUNTDOWN){
             // s321b has about 77 ms of leading encoder delay on SoundPool.
             if(++countdown==92)audio.play("s321b");
@@ -191,10 +191,11 @@ public final class DriftGame extends ApplicationAdapter {
             ui.page=0;
             records.result(track,arcade,race.position,race.timeMs,car);
             change(RESULT);
-        }else if(state==RESULT && !race.replaying && Math.abs(race.player.mph)<2)race.replay();
+        }
     }
     @Override public void render(){
-        float dt=resetClock?0:Math.min(.15f,Gdx.graphics.getDeltaTime());
+        float interval=resetClock?0:Gdx.graphics.getDeltaTime();
+        float dt=Math.min(.15f,interval);
         resetClock=false;
         time+=dt;hint-=dt;
         if(state!=PAUSED)elapsed+=dt;
@@ -215,14 +216,14 @@ public final class DriftGame extends ApplicationAdapter {
         if(scene!=null){
             if(state!=PAUSED){
                 int held=(state==RACING || state==COUNTDOWN) && !demo?hud.input(expert):0;
-                audio.cameraDistance=scene.cameraDistance();
-                if(!resetClock)debt+=dt;
-                while(debt>=.01){simulate(held);debt-=.01;}
+                int ticks=resetClock?0:race.frameTicks(interval);
+                for(int i=0;i<ticks;i++)simulate(held);
             }
             scene.draw(camera,state==PAUSED?0:dt);
+            if(state!=PAUSED)audio.drive(race,scene.cameraDistance());
         }
         art.begin();
-        if(state==COUNTDOWN || state==RACING || state==REPLAY)hud.render(race,countdown*.01f,dt,demo);
+        if(scene!=null && state!=PAUSED)hud.render(race,countdown*.01f,dt,demo);
         ui.draw();art.end();
     }
     @Override public void dispose(){

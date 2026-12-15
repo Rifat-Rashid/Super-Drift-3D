@@ -49,7 +49,7 @@ final class Menus {
             a.rect(x-w/2-4,y-h/2,4,h,ICE,.8f);
             a.rect(x+w/2,y-h/2,4,h,ICE,.8f);
         }
-        hit(action,x,y,w,Math.max(h,39));
+        hit(action,x,y,w,g.state==RESULT && g.race.position==1 ? 32 : Math.max(h,39));
     }
     private void button(Action act,String title,float x,float y,float w){
         a.box(x,y,w,27,BLACK,1);
@@ -185,19 +185,29 @@ final class Menus {
     }
     private void results(){
         boolean win=g.race.position==1;
-        float x=win?586:150;
-        if(win)board(219,210);
-        a.box(x,186,300,268,0,.77f);
-        a.pic(win?"win.png":"lose.png",x,88);
-        a.txt(clock(g.race.timeMs),x,125,1,24);
-        button(Action.REPLAY,"VIEW REPLAY",x,160,270);
-        button(Action.HOME,"MAIN MENU",x,200,270);
-        button(Action.RESTART,"RESTART",x,240,270);
-        button(Action.MORE,"MORE GAMES",x,280,270);
-        if(win && g.track==2 && g.arcade){
-            a.pic("winner.png",375,24,401,33,1);
-            a.box(375,393,645,31,0,.9f);
-            a.txt((int)g.elapsed%2==0?"CONGRATULATIONS YOU ARE THE CHAMPION!":"FERRARI TESTAROSSA NOW UNLOCKED!",375,393,0,20);
+        if(!win){
+            a.box(150,190,300,255,0,.75f);
+            a.pic("lose.png",150,90);
+            a.txt(clock(g.race.timeMs),150,132,1,24);
+            button(Action.REPLAY,"VIEW REPLAY",150,160,255);
+            button(Action.HOME,"MAIN MENU",150,200,250);
+            button(Action.RESTART,"RESTART",150,240,250);
+            return;
+        }
+        board(219,210);
+        // Keep the result commands above the tachometer on a 750 x 422 screen.
+        a.box(586,151,300,200,0,.75f);
+        boolean champion=g.track==2 && g.arcade;
+        if(champion)a.pic("winner.png",586,73,288,24,1);
+        else a.pic("win.png",586,73);
+        a.txt(clock(g.race.timeMs),586,104,1,24);
+        button(Action.REPLAY,"VIEW REPLAY",586,135,255);
+        button(Action.HOME,"MAIN MENU",586,167,255);
+        button(Action.RESTART,"RESTART",586,199,255);
+        button(Action.MORE,"MORE GAMES",586,231,255);
+        if(champion){
+            a.box(219,393,434,31,0,.9f);
+            a.txt((int)g.elapsed%2==0?"CONGRATULATIONS YOU ARE THE CHAMPION!":"FERRARI TESTAROSSA NOW UNLOCKED!",219,393,0,16);
         }
     }
 }
