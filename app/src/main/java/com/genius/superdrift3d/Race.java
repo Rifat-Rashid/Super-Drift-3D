@@ -1,0 +1,590 @@
+package com.genius.superdrift3d;
+
+import com.badlogic.gdx.Gdx;
+import com.genius.superdrift3d.Road.V;
+import com.genius.superdrift3d.Road.Wheel;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Random;
+import static java.lang.StrictMath.*;
+
+/** Fixed step game simulation. Call tick once per 10 ms, including during the countdown. */
+final class Race {
+    interface Source { InputStream open(String path); }
+
+    private final Source source;
+    private final Random random;
+    private final Road road=new Road();
+    private final V[] spline, gates;
+    private final int startIndex, length;
+    final int course, laps;
+    final int[] lapTimes;
+    final boolean arcade, expert;
+    final Car player, cpu;
+    int lap, position, score, timeMs, lapMs;
+    boolean started, finished, replaying, attractMode;
+    boolean checkpoint, crash, greatDrift, amazingDrift, donuts;
+    private int frame, playback;
+    int replayMs;
+
+    Race(int course, String car, boolean arcade, boolean expert) {
+        this(course,car,arcade,expert,path -> Gdx.files.internal(path).read(),new Random());
+    }
+    private CourseMesh[] parts(String name) {
+        return CourseMesh.read(source.open("mesh/"+name+".bin"));
+    }
+
+    Race(int course, String car, boolean arcade, boolean expert, Source source, Random random) {
+        this.source=source;
+        this.random=random;
+        this.course=course;
+        this.arcade=arcade;
+        this.expert=expert;
+        startIndex=course==1 ? 4 : 0;
+        laps=course==2 ? 2 : 1;
+        length=(course==0 ? 122114 : course==1 ? 77180 : 54618)*laps;
+        lapTimes=new int[laps];
+        String id="T"+(course+1);
+        // CarController reads spline.vertices directly, without applying the model pivot.
+        float[] xyz=parts(id+"Spline")[0].xyz;
+        spline=new V[xyz.length/3];
+        for (int i=0,j=0;i<spline.length;i++,j+=3) spline[i]=new V(xyz[j],xyz[j+1],xyz[j+2]);
+        gates=new V[5-course];
+        for (int i=0;i<gates.length;i++) {
+            CourseMesh g=parts(id+(i==gates.length-1 ? "Goal" : "Checkpoint"+(i+1)))[0];
+            gates[i]=new V(g.x,g.y,g.z);
+        }
+        for (CourseMesh m:parts(course==0 ? "Track01Collision" : id+"Collision")) road.include(m);
+        if (course==2) {
+            for (CourseMesh m:parts("T3TunnelRoad")) road.include(m);
+            for (CourseMesh m:parts("T3City")) if (m.collision) road.include(m);
+        }
+        player=new Car(car,false);
+        cpu=arcade ? new Car(course==0 ? "LanEvo" : course==1 ? "HachiRoku" : "Ferrari",true) : null;
+        restart();
+    }
+
+    void moveCamera(float[] from,float[] to,float radius) { road.clip(from,to,radius); }
+
+    void restart() {
+        lap=1;
+        position=arcade ? 2 : 1;
+        score=timeMs=lapMs=frame=replayMs=0;
+        started=finished=replaying=attractMode=false;
+        checkpoint=crash=greatDrift=amazingDrift=donuts=false;
+        java.util.Arrays.fill(lapTimes,0);
+        player.restart();
+        if (cpu!=null) cpu.restart();
+    }
+    void start() { started=true; }
+    void resetVehicle() {
+        if (started && !finished && !replaying) player.resetNearest();
+    }
+    void attract() {
+        try (DataInputStream in=new DataInputStream(new BufferedInputStream(source.open("data/demo.bin")))) {
+            player.tape.read(in);
+            if (cpu!=null) cpu.tape.read(in);
+        } catch (IOException ex) { throw new IllegalStateException("Cherry Mountain demo",ex); }
+        attractMode=true;
+        replay();
+    }
+
+    void replay() {
+        if (player.tape.size==0) return;
+        replaying=started=true;
+        playback=replayMs=0;
+        player.tape.play(player,0);
+        if (cpu!=null) cpu.tape.play(cpu,0);
+    }
+    void tick(boolean up,boolean down,boolean left,boolean right,boolean shift) {
+        checkpoint=crash=greatDrift=amazingDrift=donuts=false;
+        if (replaying) {
+            if (++playback>=player.tape.size*5) playback=0;
+            replayMs=playback*10;
+            player.tape.play(player,playback);
+            if (cpu!=null) cpu.tape.play(cpu,playback);
+            return;
+        }
+        if (started && !finished) {
+            timeMs+=10;
+            lapMs+=10;
+        }
+        player.up=up; player.down=down; player.left=left; player.right=right;
+        if (cpu!=null && player.center.distance2(cpu.center)<4000000) {
+            player.collide(cpu);
+            cpu.collide(player);
+        }
+        player.step(shift);
+        if (cpu!=null) {
+            cpu.step(false);
+            if (started && !finished) {
+                position=cpu.finished || player.progress<cpu.progress ||
+                        player.progress==cpu.progress && player.aheadDistance>cpu.aheadDistance ? 2 : 1;
+            }
+        }
+        // CarReplay tests its interval counter before incrementing it, so the
+        // initial five ticks build up to the first sample on tick six.
+        if (started && ++frame>5 && frame%5==1 && frame<=60000) {
+            player.tape.record(player);
+            if (cpu!=null) cpu.tape.record(cpu);
+        }
+    }
+
+    private static final double[] RATIOS={0,3.587,2.022,1.384,1,0.861};
+    final class Car {
+        final String name;
+        final boolean robot;
+        float x,y,z,yaw,pitch,roll,steer,mph,rpm,wheelTurn;
+        int gear,boost,skid;
+        boolean drift,finished,braking;
+        boolean up,down,left,right;
+        int gate,progress,index,stuck,completed;
+        private int flipped,collision;
+        private final double width,height,depth,axle,wheelbase,diagonal,torque,driftForce;
+        private double aheadDistance,velocity,forwardForce,driveForce,acceleration,engineSpeed,rotation;
+        private double steerAngle,steering,driftAngle,throttle;
+        private boolean reversing,forward,wall,roadContact,countering,great,amazing,spinning;
+        private int gripCount,driftCount,holdL,holdR,tapL,tapR,wallCount;
+        private boolean cpuGas;
+
+        private final Wheel[] wheels={new Wheel(),new Wheel(),new Wheel(),new Wheel()};
+        private final V center=new V(),rightAxis=new V(),upAxis=new V(),frontAxis=new V();
+        private final V v=new V(),u=new V(),side=new V();
+        private final Tape tape=new Tape();
+
+        Car(String name,boolean robot) {
+            this.name=name; this.robot=robot;
+            CourseMesh[] body=parts(name);
+            width=span(body,0); height=span(body,1); depth=span(body,2);
+            axle=width-75; wheelbase=depth-100;
+            // SBCar.createWheel truncates particle coordinates before measuring constraints.
+            diagonal=hypot(2*(int)(axle*.5),2*(int)(wheelbase*.5));
+            torque=9.807*(name.equals("HachiRoku") ? 22.2 : name.equals("FC") ? 23.2 :
+                    name.equals("Ferrari") ? 30.2 : 25.2);
+            driftForce=name.equals("HachiRoku") ? .45 :
+                    name.equals("FC") || name.equals("Ferrari") ? .39 : .3;
+        }
+
+        private void restart() {
+            tape.size=completed=cpuLaps=gate=progress=flipped=collision=boost=skid=0;
+            gripCount=driftCount=holdL=holdR=tapL=tapR=wallCount=0;
+            steering=steerAngle=driftAngle=throttle=0;
+            steer=mph=rpm=wheelTurn=0;
+            wall=roadContact=countering=great=amazing=spinning=cpuGas=false;
+            drift=finished=braking=false;
+            place(startIndex,robot ? 1000 : 0,true);
+        }
+
+        private void resetNearest() {
+            int closest=0;
+            double best=Double.MAX_VALUE;
+            for (int i=0;i<spline.length;i++) {
+                double d=spline[i].distance2(wheels[0]);
+                if (d<best) { best=d; closest=i; }
+            }
+            // resetVehicle keeps momentum in AS3, only restart resets velocity.
+            // Discard runaway downward velocity after falling entirely off the mesh.
+            place(closest,0,velocity>240);
+        }
+
+        private void place(int i,int advance,boolean stop) {
+            index=i;
+            progress=completed*spline.length+i;
+            stuck=0;
+            V at=spline[i];
+            frontAxis.sub(spline[(i+1)%spline.length],at).unit();
+            rightAxis.set(frontAxis.z,0,-frontAxis.x).unit();
+            for (int k=0;k<4;k++) {
+                Wheel w=wheels[k];
+                w.set(at).add(rightAxis,k%2==0 ? -axle/2 : axle/2)
+                        .add(frontAxis,(k<2 ? wheelbase/2 : -wheelbase/2)+advance);
+                w.y=at.y;
+                if (stop) w.vel.set(0,0,0);
+                w.wall=w.road=false;
+                w.sideForce=0;
+            }
+            up=down=left=right=false;
+            if (stop) driveForce=acceleration=velocity=forwardForce=engineSpeed=rotation=0;
+            reversing=false; forward=true; gear=0;
+            orient();
+        }
+
+        private void orient() {
+            Wheel a=wheels[0], b=wheels[1], c=wheels[2], d=wheels[3];
+            frontAxis.set(a).add(b,1).add(c,-1).add(d,-1).unit();
+            upAxis.cross(v.sub(b,a),u.sub(c,a)).unit();
+            rightAxis.cross(upAxis,frontAxis).unit();
+            center.set(a).add(b,1).add(c,1).add(d,1).mul(.25).add(upAxis,height*.5-50);
+            x=(float)center.x; y=(float)center.y; z=(float)center.z;
+            yaw=(float)atan2(frontAxis.x,frontAxis.z);
+            pitch=(float)atan2(frontAxis.y,hypot(frontAxis.x,frontAxis.z));
+            roll=(float)atan2(a.y-b.y,hypot(a.x-b.x,a.z-b.z));
+        }
+
+        private double angleTo(V direction) {
+            double angle=atan2(u.cross(direction,frontAxis).length(),direction.dot(frontAxis));
+            return u.y<0 ? -angle : angle;
+        }
+
+        private void followSpline() {
+            if (!started) {
+                if (robot) {
+                    if (random.nextDouble()>.9) cpuGas=!cpuGas;
+                    up=cpuGas;
+                }
+                return;
+            }
+            if (finished) return;
+            int next=(index+1)%spline.length;
+            v.sub(spline[next],center);
+            if (v.dot(v)<center.distance2(spline[index])) {
+                index=next;
+                if (index==0) completed++;
+                progress=completed*spline.length+index;
+                stuck=0;
+            }
+            double angle=angleTo(v);
+            int ahead=index+3;
+            v.sub(spline[ahead>=spline.length ? 0 : ahead],center);
+            aheadDistance=v.dot(v);
+            if (robot) {
+                steerAngle=steering=-angle*.2*(abs(angle)<.1 ? .33 : 1);
+                down=abs(angleTo(v))>.5 && mph>(course==2 ? 105 : 75) && forward;
+                up=!down;
+            }
+            if (++stuck>600 && !drift) resetNearest();
+        }
+
+        private void checkGates() {
+            if (!started || finished) return;
+            boolean goal=gate==gates.length-1;
+            double radius=course==0 ? (goal ? 2300 : 4000) : (goal ? 3600 : 4500);
+            if (center.distance2(gates[gate])>=radius*radius) return;
+            if (!goal) {
+                gate++;
+                if (!robot) checkpoint=true;
+                return;
+            }
+            gate=0;
+            if (!robot) {
+                lapTimes[lap-1]=lapMs;
+                if (lap==laps) {
+                    Race.this.finished=finished=true;
+                    score=(int)(length*10000.0/timeMs);
+                    if (cpu!=null) position=cpu.finished ? 2 : 1;
+                } else {
+                    lap++;
+                    lapMs=0;
+                }
+            } else if (++cpuLaps>=laps) finished=true;
+        }
+        private int cpuLaps;
+
+        private void stopDrift() {
+            if (great || amazing) {
+                if (!robot && random.nextBoolean()) {
+                    if (amazing) amazingDrift=true; else greatDrift=true;
+                }
+                if (name.equals("HachiRoku")) {
+                    for (Wheel w:wheels) w.vel.mul((amazing ? 1.3 : 1.1)+(expert ? .1 : 0));
+                    boost=amazing ? 200 : 30;
+                }
+            }
+            drift=great=amazing=spinning=false;
+            driftAngle=0; driftCount=0;
+        }
+
+        private void turn(boolean shift) {
+            double turnRate=up ? .06 : .063;
+            if (left) { steerAngle-=turnRate; holdL++; }
+            else if (holdL>0) { tapL+=20; holdL=0; }
+            if (right && !left) { steerAngle+=turnRate; holdR++; }
+            else if (holdR>0) { tapR+=20; holdR=0; }
+            steerAngle=max(-PI/4,min(PI/4,steerAngle*(left||right ? .92 : .9)));
+            steering=steerAngle*max(.1,min(1-mph/100.0,mph>30 ? .2 : .45));
+            if (drift && !countering) steering*=.85;
+            followSpline();
+            throttle=max(0,throttle);
+            if (!drift && up && (expert ? throttle<.5 && abs(steerAngle)>toRadians(22) && mph>60
+                    : shift && !wall && (left || right))) {
+                drift=true;
+                throttle=1;
+                gripCount=0;
+                driftAngle=(steerAngle<0 ? -1 : 1)*(mph<50 ? 1 : .65)*PI/2;
+            }
+            if (throttle<.75 || mph<5) stopDrift();
+            if (wall) { if (++wallCount>10) stopDrift(); } else wallCount=0;
+            if (tapL>0) tapL--;
+            if (tapR>0) tapR--;
+            countering=driftAngle>0 && holdL>0 || driftAngle<0 && holdR>0;
+            if (drift) {
+                steering*=1.5;
+                driftCount++;
+                if (driftAngle>0 && tapL>5 && holdL>5 || driftAngle<0 && tapR>5 && holdR>5) {
+                    driftAngle=-driftAngle;
+                    tapL=tapR=0;
+                }
+                if (wheels[3].sideForce<6 && ++gripCount>10) stopDrift();
+                if (driftCount>130 && mph>75) { great=true; boost=30; }
+                if (driftCount>250 && mph>95 && !spinning) amazing=true;
+                if (driftCount>300 && mph<30 && !spinning) { spinning=true; donuts=true; }
+            }
+            if (boost>0) boost--;
+            steer=(float)-steerAngle;
+        }
+
+        // CarEngineSimple updates driveForce for the next tick. Its internal 15 ms
+        // wheel-speed conversion is independent of the outer 10 ms integration.
+        private void engine() {
+            forward=forwardForce>0;
+            double force=driveForce;
+            if (braking && (gear==0 || gear==1) && forwardForce<5 && !reversing) {
+                reversing=true;
+                gear=-1;
+            } else if (!braking && !up) {
+                reversing=false;
+                force=-.025*velocity*velocity-.5*engineSpeed;
+            }
+            if (gear==0 && !reversing || gear==1 && velocity<40) {
+                if (up) rotation+=100;
+                if (rotation>7700) rotation=7650;
+                rotation*=.992;
+                if (gear==0) {
+                    acceleration=0;
+                    if (rotation>5000 && started && (robot || up || forward)) gear=1;
+                    rpm=(float)rotation;
+                    return;
+                }
+            } else rotation=velocity*.015/(.34*2*PI)*30*60*ratio()*4.3;
+            double scale=1;
+            if (rotation>=7700) {
+                rotation=7650;
+                if (mph>=30 && (gear!=1 || forward)) scale=1.5;
+            }
+            double r=max(500,rotation*scale);
+            double k=r<=5200 ? (r-500)/5200-1 : (r-5200)/2500;
+            double t=torque+(r<=5200 ? torque*.25 : mph>30 ? -torque*.4 : -torque*.25-5)*k*k*k;
+            driveForce=max(t,0)*ratio()*4.3*.7/.34;
+            acceleration=force/950;
+            engineSpeed+=.015*acceleration;
+            boolean first=gear==1 && velocity<25 && up;
+            if (started && rotation>=7700*.79 && (robot || !first && !reversing && (up || braking || forward))) {
+                gear=min(gear+1,forward ? 5 : 1);
+            } else if (started && rotation<=7700*.45 && !first && !reversing && !(gear==1 && rotation>500)) {
+                gear=max(0,gear-1);
+            }
+            rpm=(float)rotation;
+        }
+        private double ratio() { return gear<0 ? 3.48 : RATIOS[gear]; }
+
+        private void stabilize(int count) {
+            boolean front=pitch>.2, back=pitch<-.2;
+            if ((front && !(wheels[0].road && wheels[1].road)) ||
+                    (back && !(wheels[2].road && wheels[3].road))) {
+                for (int i=0;i<4;i++) {
+                    V vel=wheels[i].vel;
+                    vel.y+=(i<2)==front ? -1.43 : count==0 ? .715 : 0;
+                    if (count<=2 && i>=2) {
+                        vel.x*=front ? .97 : .997;
+                        vel.z*=front ? .97 : .997;
+                    }
+                }
+            }
+            if (abs(roll)>.2) {
+                for (int i=0;i<4;i++)
+                    wheels[i].vel.y+=((i&1)==0)==(roll>0) ? -1.43 : count==0 ? 1.43 : 0;
+            }
+        }
+
+        private void step(boolean shift) {
+            if (finished) {
+                up=down=left=right=false;
+                for (Wheel w:wheels) { w.vel.x*=.992; w.vel.z*=.992; }
+            }
+            turn(shift);
+            braking=down && !up;
+            int count=0;
+            boolean wasWall=wall;
+            wall=false;
+            for (Wheel w:wheels) {
+                if (w.road) count++;
+                if (w.wall) wall=true;
+            }
+            if (wall && !wasWall && !robot) crash=true;
+            roadContact=count!=0;
+            stabilize(count);
+            double frontSin=sin(yaw+steering),frontCos=cos(yaw+steering);
+            double backSin=sin(yaw-driftAngle),backCos=cos(yaw-driftAngle);
+            for (int i=0;i<4;i++) {
+                Wheel w=wheels[i];
+                V vel=w.vel;
+                boolean front=i<2 && w.road;
+                if (!started || mph>200) { vel.x*=.95; vel.z*=.95; }
+                double push=0;
+                if (up) {
+                    if (roadContact) {
+                        push=acceleration*.09;
+                        if (drift) push+=driftForce*(expert ? 1 : .6)*(mph<50 ? (i<2 ? 0 : 3.6) : 1);
+                        if (pitch>.1) push+=.075+pitch*.1;
+                    }
+                    throttle=1;
+                } else {
+                    if (down) {
+                        push=reversing ? -acceleration*.09 : started ? -.18 : 0;
+                    } else {
+                        if (velocity<6) { vel.x*=.992; vel.z*=.992; }
+                        if (!forward) { vel.x*=.99; vel.z*=.99; }
+                    }
+                    throttle-=.0025;
+                }
+                vel.x+=push*(front ? frontSin : backSin);
+                vel.z+=push*(front ? frontCos : backCos);
+                vel.y-=roadContact ? .286 : 1.43;
+                if (!drift) { vel.x*=.9992; vel.z*=.9992; }
+                if (!roadContact && !wall) vel.y*=.995;
+            }
+            engine();
+            forwardForce=wheels[0].vel.dot(frontAxis);
+            wheelTurn=(float)((wheelTurn+forwardForce*.0075)%(2*PI));
+            for (Wheel w:wheels) road.move(w);
+            if (collision>0) collision--;
+            velocity=wheels[0].vel.length();
+            mph=(float)(velocity*.9801);
+            if (wheels[0].road || wheels[1].road) {
+                // Source axisRotation passes yAxis.y as both the Y and Z component.
+                v.set(upAxis.x,upAxis.y,upAxis.y);
+                double cs=cos(steering);
+                side.set(rightAxis).mul(cs).add(u.cross(v,rightAxis),sin(steering))
+                        .add(v,(1-cs)*v.dot(rightAxis));
+                double grip=drift || collision>1 ? .05 : max(.1,min(mph>30 ? .22 : .75,1-mph/100.0));
+                for (int i=0;i<4;i++) {
+                    Wheel w=wheels[i];
+                    V axis=i<2 ? side : rightAxis;
+                    double lateral=w.vel.dot(axis)/max(1e-8,axis.dot(axis));
+                    w.sideForce=abs(lateral);
+                    w.vel.add(axis,-grip*lateral);
+                }
+            }
+            // SBEntity.constrain2 visits the six all-pairs constraints in reverse.
+            for (int i=2;i>=0;i--) for (int j=3;j>i;j--) {
+                Wheel a=wheels[i],b=wheels[j];
+                v.sub(b,a).add(b.vel,1).add(a.vel,-1);
+                double d=v.length();
+                double rest=(i^j)==3 ? diagonal : 2*(int)(((i^j)==1 ? axle : wheelbase)*.5);
+                if (d>1e-6) {
+                    v.mul(.3*(d-rest)/d);
+                    a.vel.add(v,1); b.vel.add(v,-1);
+                }
+            }
+            orient();
+            if (upAxis.y<0 && ++flipped>400) { resetNearest(); flipped=0; }
+            skid=roadContact && (drift || boost>30) ? (wheels[0].sideForce>10 ? 2 : wheels[2].sideForce>10 ? 1 : 0) : 0;
+            checkGates();
+        }
+
+        // Test both longitudinal wheel segments against the six faces of the other car.
+        private void collide(Car other) {
+            for (int axis=0;axis<3;axis++) {
+                V n=axis==0 ? other.rightAxis : axis==1 ? other.frontAxis : other.upAxis;
+                double half=(axis==0 ? other.width : axis==1 ? other.depth : other.height)/2;
+                for (int sign=-1;sign<=1;sign+=2) for (int i=0;i<2;i++) {
+                    V a=wheels[i],b=wheels[i+2];
+                    double da=sign*v.sub(a,other.center).dot(n)-half;
+                    double db=sign*u.sub(b,other.center).dot(n)-half;
+                    if (da*db>=0) continue;
+                    double t=da/(da-db);
+                    v.mul(1-t).add(u,t);
+                    if (abs(v.dot(other.rightAxis))>other.width/2+.01 ||
+                            abs(v.dot(other.frontAxis))>other.depth/2+.01 ||
+                            abs(v.dot(other.upAxis))>other.height/2+.01) continue;
+                    double impulse=sign*min(20,min(t,1-t)*sqrt(a.distance2(b))*.02);
+                    for (Wheel w:wheels) { w.vel.add(n,impulse); w.add(n,impulse); }
+                    for (Wheel w:other.wheels) { w.vel.add(n,-impulse); w.add(n,-impulse); }
+                    if (collision==0) crash=true;
+                    collision=other.collision=100;
+                    break;
+                }
+            }
+        }
+    }
+
+    private static double span(CourseMesh[] parts,int axis) {
+        double lo=Double.MAX_VALUE, hi=-Double.MAX_VALUE;
+        for (CourseMesh m:parts) {
+            double small=Double.MAX_VALUE,big=-Double.MAX_VALUE;
+            for (int i=axis;i<m.xyz.length;i+=3) {
+                small=min(small,m.xyz[i]);
+                big=max(big,m.xyz[i]);
+            }
+            double p=axis==0 ? m.x : axis==1 ? m.y : m.z;
+            lo=min(lo,p-(big-small)/2);
+            hi=max(hi,p+(big-small)/2);
+        }
+        return hi-lo;
+    }
+
+    /** Four wheel positions plus gauges and effects, sampled every five physics steps. */
+    private static final class Tape {
+        static final int FIELDS=18;
+        int[] data=new int[2048*FIELDS];
+        int size;
+        void record(Car car) {
+            int p=size++*FIELDS;
+            if (p==data.length) data=java.util.Arrays.copyOf(data,data.length*2);
+            for (Wheel w:car.wheels) {
+                data[p++]=(int)w.x;
+                data[p++]=(int)w.y;
+                data[p++]=(int)w.z;
+            }
+            data[p++]=(int)car.rpm;
+            data[p++]=car.gear;
+            data[p++]=(int)car.mph;
+            data[p++]=(int)(car.steer*100000);
+            data[p++]=(int)(car.forwardForce*750);
+            data[p]=car.skid;
+        }
+
+        void read(DataInputStream in) throws IOException {
+            size=in.readUnsignedShort();
+            if (size*FIELDS>data.length) data=new int[size*FIELDS];
+            for (int k=0;k<FIELDS;k++) {
+                int value=0,speed=0;
+                for (int i=0;i<size;i++) {
+                    int diff=0,shift=0,b;
+                    do {
+                        b=in.readUnsignedByte();
+                        diff|=(b&127)<<shift;
+                        shift+=7;
+                    } while ((b&128)!=0);
+                    speed+=(diff>>>1)^-(diff&1);
+                    value+=speed;
+                    data[i*FIELDS+k]=value;
+                }
+            }
+        }
+
+        void play(Car car,int frame) {
+            if (size==0) return;
+            int i=min(frame/5,size-1),p=i*FIELDS,q=min(i+1,size-1)*FIELDS;
+            double t=frame%5*.2;
+            for (Wheel w:car.wheels) {
+                w.set(data[p]+(data[q]-data[p])*t,
+                        data[p+1]+(data[q+1]-data[p+1])*t,
+                        data[p+2]+(data[q+2]-data[p+2])*t);
+                p+=3; q+=3;
+            }
+            car.rpm=data[p++];
+            car.gear=data[p++];
+            car.mph=data[p++];
+            car.steer=data[p++]*.00001f;
+            car.forwardForce=data[p++]/750.0;
+            car.wheelTurn=(float)((car.wheelTurn+car.forwardForce*.0075)%(2*PI));
+            car.skid=data[p];
+            car.boost=0;
+            car.drift=car.skid>0;
+            car.orient();
+        }
+    }
+}

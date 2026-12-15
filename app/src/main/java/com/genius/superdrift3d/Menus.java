@@ -1,0 +1,203 @@
+package com.genius.superdrift3d;
+
+import static com.genius.superdrift3d.Art.*;
+import static com.genius.superdrift3d.DriftGame.State.*;
+import static com.genius.superdrift3d.Records.*;
+
+final class Menus {
+    enum Action {
+        PLAY, ARCADE, TRIAL, SCORES, CONTROLS, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
+        COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV
+    }
+    private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","CREDITS"};
+    private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.CREDITS};
+    private static final String[] CAR_IMAGES={"lanevo_button.jpg","fc_button.jpg","skyline_button.jpg","ae86_button.jpg","ferrari_button.jpg"};
+    private static final Action[] CAR_ACTIONS={Action.EVO,Action.FC,Action.SKYLINE,Action.AE86,Action.FERRARI};
+    private static final String[] DIFFICULTY={"BEGINNER","INTERMEDIATE","BEGINNER","EXPERT","INTERMEDIATE"};
+    private static final String[] ROLES={"CREATIVE DIRECTOR","LEAD PROGRAMMER","ASSISTANT PROGRAMMER","LEAD LEVEL DESIGN","ASSISTANT LEVEL DESIGN","LEAD ARTIST","ASSISTANT ARTIST"};
+    private static final String[] HELP={"GAS / BRAKE    -    UP / DOWN OR W / S","STEER    -    LEFT / RIGHT OR A / D","CAM    -    CHANGE CAMERA (C)","RESET    -    RESET CAR (SPACE)","PAUSE    -    PAUSE GAME (P)","EASY DRIFT    -    HOLD DRIFT WHILE STEERING OR TAP SHIFT","COUNTER DRIFT    -    QUICKLY DOUBLE TAP IN THE OPPOSITE","DIRECTION OF YOUR CURRENT DRIFT. 5 FRAME LINK."};
+    private static final String[] EASY_HELP={"EASY DRIFT - FOR NOVICE DRIVERS","","HOLD DRIFT WHILE STEERING OR TAP SHIFT.","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES SMALL SPEED BOOST."};
+    private static final String[] EXPERT_HELP={"EXPERT DRIFT - FOR EXPERIENCED DRIVERS","","RELEASE ACCELERATE FOR 1 SECOND, THEN","STEER HARD AND STEP ON THE GAS.","","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES BIG SPEED BOOST."};
+    private final Art a;
+    private final DriftGame g;
+    private final Flag flag=new Flag();
+    private final Action[] actions=new Action[32];
+    private final float[] regions=new float[128];
+    private int count;
+    int page;
+    private float mx=-1000,my=-1000;
+    Menus(DriftGame game){this.g=game;a=game.art;}
+    void clear(){count=0;mx=-1000;}
+    void point(float x,float y){mx=x;my=y;}
+    Action at(float x,float y){
+        for(int i=count-1;i>=0;i--){
+            int p=i*4;
+            if(Math.abs(x-regions[p])<=regions[p+2] && Math.abs(y-regions[p+1])<=regions[p+3])return actions[i];
+        }
+        return null;
+    }
+    private void hit(Action action,float x,float y,float w,float h){
+        int p=count*4;actions[count++]=action;
+        regions[p]=x;regions[p+1]=y;regions[p+2]=w/2;regions[p+3]=h/2;
+    }
+    private void highlight(Action action,float x,float y,float w,float h){
+        if(g.pending==action && ((int)(g.pulse*12)&1)==1)a.box(x,y,w,h,WHITE,.75f);
+        if(Math.abs(x-mx)<w/2 && Math.abs(y-my)<h/2 || g.pending==action){
+            a.rect(x-w/2-4,y-h/2-4,w+8,4,ICE,.8f);
+            a.rect(x-w/2-4,y+h/2,w+8,4,ICE,.8f);
+            a.rect(x-w/2-4,y-h/2,4,h,ICE,.8f);
+            a.rect(x+w/2,y-h/2,4,h,ICE,.8f);
+        }
+        hit(action,x,y,w,Math.max(h,39));
+    }
+    private void button(Action act,String title,float x,float y,float w){
+        a.box(x,y,w,27,BLACK,1);
+        a.txt(title,x,y,4,24);
+        highlight(act,x,y,w,27);
+    }
+    private void small(Action act,String title,float x,float y,float w){
+        a.box(x,y,w,25,BLACK,.83f);
+        a.txt(title,x,y,0,15);
+        highlight(act,x,y,w,25);
+    }
+    private void sounds(){
+        boolean dark=g.race!=null;
+        float x=dark?a.safeRight-19:Math.min(a.safeRight-17,740);
+        float y=dark?a.top+22:14;
+        a.pic(dark?"speakerW.png":"speakerB.png",x,y,20,20,g.audio.soundOn?.65f:.15f);
+        a.pic(dark?"musicW.png":"musicB.png",x-40,y,20,20,g.audio.musicOn?.65f:.15f);
+        hit(Action.MUSIC,x-40,y,40,44);hit(Action.SOUND,x,y,40,44);
+    }
+    void draw(){
+        count=0;
+        switch(g.state){
+            case INTRO:
+                a.box(375,408,76,28,BLACK,.85f);a.txt("PLAY",375,409,2,20);
+                hit(Action.PLAY,375,396,180,66);return;
+            case SPONSOR:
+                a.pic("sponsor.png",375,211);hit(Action.PLAY,375,211,800,500);return;
+            case LOADING: return;
+            case COUNTDOWN: case RACING:
+                if(!g.demo){
+                    sounds();
+                    small(Action.PAUSE,"PAUSE",a.safeRight-127,a.top+22,74);
+                    small(Action.CAMERA,"CAM",a.safeRight-201,a.top+22,58);
+                    small(Action.RESET,"RESET",a.safeRight-275,a.top+22,74);
+                }
+                return;
+            case PAUSED:
+                a.rect(a.left,a.top,a.right-a.left,a.bottom-a.top,0,.65f);
+                button(Action.RESUME,"RESUME",375,100,250);
+                button(Action.HOME,"MAIN MENU",375,140,250);
+                button(Action.RESTART,"RESTART",375,180,250);
+                button(Action.MORE,"MORE GAMES",375,220,250);
+                sounds();return;
+            case REPLAY:
+                if(g.demo)a.txt("TAP TO RETURN",375,a.bottom-21,4,22);
+                else{
+                    button(Action.HOME,"MAIN MENU",a.safeLeft+130,a.bottom-21,250);
+                    button(Action.RESTART,"RESTART",a.safeLeft+400,a.bottom-21,250);
+                    small(Action.CAMERA,"CAM",a.safeRight-45,a.top+20,72);
+                }
+                return;
+            case RESULT: results();sounds();return;
+        }
+        // Preserve the full original wireframe and reflect its edges into the side margins.
+        a.pic("menu.jpg",375,211);
+        if(a.left<0){a.pic("menu.jpg",-375,211,-750,422,1);a.pic("menu.jpg",1125,211,-750,422,1);}
+        if(a.top<0){a.pic("menu.jpg",375,-211,750,-422,1);a.pic("menu.jpg",375,633,750,-422,1);}
+        flag.draw(a,g.time,g.state==MAIN?25:g.state==COURSES?10:5);
+        switch(g.state){
+            case MAIN:
+                a.pic("logo01.png",375,50);
+                for(int i=0;i<MAIN_ACTIONS.length;i++)button(MAIN_ACTIONS[i],NAMES[i],375,130+i*40,360);
+                break;
+            case COURSES:
+                tile(Action.CHERRY,"cm_button.jpg",225,110,"BEGINNER");
+                tile(Action.COAST,"cc_button.jpg",525,110,"INTERMEDIATE");
+                tile(Action.NEON,"ngt_button.jpg",375,320,"EXPERT");break;
+            case CARS:
+                for(int i=0;i<5;i++)tile(CAR_ACTIONS[i],CAR_IMAGES[i],i<3?155+i*220:265+(i-3)*220,i<3?110:300,DIFFICULTY[i]);
+                if(!g.records.unlocked())a.pic("padlock.png",483,283,96,96,.77f);
+                if(g.hint>0){a.box(375,204,475,29,0,.95f);a.txt("WIN NEON GOOD TIMES IN ARCADE TO UNLOCK",375,204,0,16);}
+                break;
+            case MODES:
+                a.box(375,50,450,27,0,1);a.txt("SELECT DRIFT MODE",375,50,4,24);
+                drift(185,Action.EASY,"EASY MODE",EASY_HELP);
+                drift(565,Action.EXPERT,"EXPERT MODE",EXPERT_HELP);break;
+            case HELP:
+                a.box(375,172,538,314,0,.85f);
+                a.txt("CONTROLS",375,41,0,16);
+                for(int i=0;i<HELP.length;i++)a.text(HELP[i],137,78+i*30,0,14,WHITE,false);
+                button(Action.DEMO,"DEVELOPER REPLAY",375,362,390);break;
+            case CREDITS:
+                a.box(375,196,502,352,0,.86f);
+                a.txt("CREDITS",375,40,0,14);
+                a.txt("DEDICATED TO MY GRANDMOTHER JOAN RAFFMAN, 1931 - 2011.",375,65,0,13);
+                a.txt("DEVELOPED BY",221,100,0,12);
+                a.pic("rumblesushi3D2s.png",403,100);
+                for(int i=0;i<7;i++){
+                    a.txt(ROLES[i],375,132+34*i,0,12);
+                    a.text(i<4?"JOE RAFFMAN":"SUSAN PAWLETT",375,146+34*i,0,12,ICE,true);
+                }
+                break;
+            case SCORES:
+                small(Action.CHERRY,TRACKS[1],150,20,190);
+                small(Action.COAST,TRACKS[0],375,20,190);
+                small(Action.NEON,TRACKS[2],600,20,190);
+                board(375,206);break;
+        }
+        if(g.state==COURSES || g.state==CARS || g.state==MODES){
+            small(Action.MORE,"MORE GAMES",644,405,200);
+            small(Action.BACK,"BACK",142,405,96);
+        }else if(g.state!=MAIN)button(Action.BACK,"BACK",375,400,104);
+        sounds();
+    }
+    private void drift(float x,Action act,String name,String[] lines){
+        a.box(x,244,360,200,BLACK,.65f);
+        a.box(x,136,360,27,BLACK,1);a.txt(name,x,136,4,24);
+        for(int i=0;i<lines.length;i++)a.text(lines[i],x-174,172+i*17,0,12,WHITE,false);
+        highlight(act,x,233,360,221);
+    }
+    private void tile(Action act,String file,float x,float y,String difficulty){
+        float w=a.get(file).getWidth(),h=a.get(file).getHeight();
+        a.pic(file,x,y);a.txt(difficulty,x,y+h/2-9,3,14);
+        highlight(act,x,y,w,h);
+    }
+    private void board(float x,float y){
+        a.box(x,y,434,318,0,.89f);
+        a.txt(TRACKS[g.track],x,y-129,4,20);
+        a.txt("LOCAL BEST TIMES",x,y-99,0,14);
+        if(page>0)small(Action.PREV,"<<",x-164,y+135,76);
+        if(page<4 && g.records.time(g.track,(page+1)*10)!=0)small(Action.NEXT,">>",x+164,y+135,76);
+        for(int j=0;j<10;j++){
+            int i=j+page*10;
+            int t=g.records.time(g.track,i);
+            float row=y-74+j*20;
+            int color=i==0?0xffcc33:WHITE;
+            a.text(Integer.toString(i+1),x-186,row,3,14,color,false);
+            a.text(g.records.car(g.track,i),x-138,row,0,15,color,false);
+            a.text(t==0?"--:--:--":clock(t),x+60,row,3,14,color,false);
+        }
+        int n=g.records.medals(g.track);
+        if(n!=0)a.text(MEDALS[n-1],x,y+133,3,14,ICE,true);
+    }
+    private void results(){
+        boolean win=g.race.position==1;
+        float x=win?586:150;
+        if(win)board(219,210);
+        a.box(x,186,300,268,0,.77f);
+        a.pic(win?"win.png":"lose.png",x,88);
+        a.txt(clock(g.race.timeMs),x,125,1,24);
+        button(Action.REPLAY,"VIEW REPLAY",x,160,270);
+        button(Action.HOME,"MAIN MENU",x,200,270);
+        button(Action.RESTART,"RESTART",x,240,270);
+        button(Action.MORE,"MORE GAMES",x,280,270);
+        if(win && g.track==2 && g.arcade){
+            a.pic("winner.png",375,24,401,33,1);
+            a.box(375,393,645,31,0,.9f);
+            a.txt((int)g.elapsed%2==0?"CONGRATULATIONS YOU ARE THE CHAMPION!":"FERRARI TESTAROSSA NOW UNLOCKED!",375,393,0,20);
+        }
+    }
+}

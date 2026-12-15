@@ -1,0 +1,232 @@
+package com.genius.superdrift3d;
+
+import com.badlogic.gdx.ApplicationAdapter;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.Input.Keys;
+import com.badlogic.gdx.graphics.GL20;
+import com.genius.superdrift3d.Menus.Action;
+import static com.genius.superdrift3d.DriftGame.State.*;
+import static com.genius.superdrift3d.Hud.*;
+
+/** Native state transitions corresponding to RS_3D_19_sd3d_newgrounds and SuperDriftMenu. */
+public final class DriftGame extends ApplicationAdapter {
+    enum State { INTRO, SPONSOR, MAIN, SCORES, HELP, CREDITS, COURSES, CARS, MODES,
+                 LOADING, COUNTDOWN, RACING, PAUSED, RESULT, REPLAY }
+    private static final String[] SONG={"rainbow","sugar","pleasures"};
+    State state=INTRO;
+    Art art;
+    Audio audio;
+    Records records;
+    Race race;
+    private Scene scene;
+    private Intro intro;
+    private Menus ui;
+    private Hud hud;
+    private State beforePause;
+    private String car="FC";
+    int track=1;
+    private int camera, countdown;
+    boolean arcade=true,expert,demo;
+    float elapsed,time,hint,pulse;
+    Action pending;
+    private double debt;
+    private boolean resetClock;
+    private long loaded;
+    @Override public void create(){
+        art=new Art();ui=new Menus(this);hud=new Hud(art);
+        records=new Records(Gdx.app.getPreferences("SuperDrift"));
+        intro=new Intro(art);audio=new Audio();
+        Gdx.input.setInputProcessor(new Controls());
+        resetClock=true;
+    }
+    @Override public void resize(int w,int h){if(w>0 && h>0)art.resize();}
+    private void change(State target){
+        state=target;elapsed=0;pending=null;ui.clear();
+        Gdx.app.log("SuperDrift","Entered "+target);
+    }
+    private void home(){
+        if(scene!=null){scene.dispose();scene=null;race=null;}
+        if(demo || state==LOADING || state==PAUSED || state==RESULT || state==REPLAY || state==SPONSOR || state==RACING || state==COUNTDOWN){
+            audio.stopCars();audio.stop("s321b");audio.volume(.75f);audio.music("eb01");
+        }
+        demo=false;camera=0;change(MAIN);
+    }
+    private void load(){
+        audio.play("startup");change(LOADING);loaded=System.nanoTime();
+    }
+    private void start(){
+        race=new Race(track,car,arcade,expert);
+        scene=new Scene(race);
+        audio.volume(.15f);audio.music(SONG[track]);
+        countdown=0;debt=0;resetClock=true;
+        change(COUNTDOWN);
+        Gdx.app.log("SuperDrift","Course "+track+" ready after "+(System.nanoTime()-loaded)/1000000+"ms incl music fade");
+    }
+    private void restart(){
+        if(demo){home();return;}
+        race.restart();scene.resetCamera();countdown=0;debt=0;
+        audio.stopCars();audio.stop("s321b");audio.volume(.15f);
+        change(COUNTDOWN);
+    }
+    private void pauseGame(){
+        if(state==PAUSED){
+            state=beforePause;
+            ui.clear();pending=null;resetClock=true;
+        }else if(state==RACING || state==COUNTDOWN || state==REPLAY){
+            beforePause=state;state=PAUSED;ui.clear();pending=null;audio.stopCars();
+            if(beforePause==COUNTDOWN)audio.stop("s321b");
+        }
+    }
+    @Override public void pause(){
+        if(state!=PAUSED)pauseGame();
+        audio.pause();
+    }
+    @Override public void resume(){resetClock=true;audio.resume();}
+    private void back(){
+        pending=null;
+        switch(state){
+            case INTRO: case MAIN:Gdx.app.exit();break;
+            case RACING: case COUNTDOWN: case PAUSED:pauseGame();break;
+            case CARS:change(COURSES);break;
+            case MODES:change(CARS);break;
+            case REPLAY:if(!demo){change(RESULT);break;}
+            default:home();
+        }
+    }
+    private void select(int course){
+        ui.page=0;
+        track=course;
+        if(state!=SCORES)change(CARS);
+    }
+    private void chooseCar(String name){car=name;change(MODES);}
+    private void act(Action action){
+        switch(action){
+            case PLAY:if(state==INTRO)change(SPONSOR);else{home();audio.play("coin");}break;
+            case ARCADE: case TRIAL:arcade=action==Action.ARCADE;change(COURSES);break;
+            case CONTROLS:change(HELP);break;
+            case CREDITS:change(CREDITS);break;
+            case PREV:ui.page--;break;
+            case NEXT:ui.page++;break;
+            case SCORES:ui.page=0;change(SCORES);break;
+            case HOME:home();break;
+            case BACK:back();break;
+            case MORE:Gdx.net.openURI("https://www.newgrounds.com/game/drivinggames");break;
+            case COAST:select(0);break;
+            case CHERRY:select(1);break;
+            case NEON:select(2);break;
+            case EVO:chooseCar("LanEvo");break;
+            case FC:chooseCar("FC");break;
+            case SKYLINE:chooseCar("Skyline");break;
+            case AE86:chooseCar("HachiRoku");break;
+            case FERRARI:if(records.unlocked())chooseCar("Ferrari");else hint=3;break;
+            case EASY:case EXPERT:expert=action==Action.EXPERT;load();break;
+            case MUSIC:audio.toggleMusic();break;
+            case SOUND:audio.toggleSound();break;
+            case CAMERA:camera=(camera+1)%3;break;
+            case PAUSE:case RESUME:pauseGame();break;
+            case RESET:race.resetVehicle();break;
+            case DEMO:demo=true;track=1;car="FC";arcade=true;expert=false;load();break;
+            case RESTART:restart();break;
+            case REPLAY:race.replay();scene.resetCamera();change(REPLAY);break;
+        }
+    }
+    private void click(Action action){
+        if(action==null || pending!=null)return;
+        switch(action){
+            case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:case MORE:case PREV:case NEXT:
+            case BACK:case RESUME:act(action);break;
+            default:
+                if(action==Action.FERRARI && !records.unlocked()){hint=3;return;}
+                pending=action;pulse=0;audio.play("powerup01");
+        }
+    }
+    private final class Controls extends InputAdapter {
+        @Override public boolean touchDown(int x,int y,int pointer,int button){
+            float px=art.x(x),py=art.y(y);
+            if(demo && (state==REPLAY || state==COUNTDOWN)){home();return true;}
+            ui.point(px,py);
+            click(ui.at(px,py));
+            return true;
+        }
+        @Override public boolean mouseMoved(int x,int y){
+            ui.point(art.x(x),art.y(y));return true;
+        }
+        @Override public boolean touchUp(int x,int y,int pointer,int button){ui.point(-1000,-1000);return true;}
+        @Override public boolean keyDown(int key){
+            // The predictive Back callback in libGDX emits only a key-down event.
+            if(key!=Keys.BACK)return false;
+            back();return true;
+        }
+        @Override public boolean keyUp(int key){
+            if(demo && state==REPLAY){home();return true;}
+            switch(key){
+                case Keys.BACK:return true;
+                case Keys.ESCAPE:back();break;
+                case Keys.P:pauseGame();break;
+                case Keys.C:if(race!=null)act(Action.CAMERA);break;
+                case Keys.SPACE:if(state==RACING)race.resetVehicle();break;
+                case Keys.NUM_1:if(race!=null)restart();break;
+                case Keys.PERIOD:audio.next();break;
+                case Keys.NUMPAD_ADD:audio.changeVolume(.1f);break;
+                case Keys.NUMPAD_SUBTRACT:audio.changeVolume(-.1f);break;
+                case Keys.ENTER:if(state==INTRO || state==SPONSOR)act(Action.PLAY);break;
+            }
+            return true;
+        }
+    }
+    private void simulate(int mask){
+        race.tick((mask&UP)!=0,(mask&DOWN)!=0,(mask&LEFT)!=0,(mask&RIGHT)!=0,(mask&SHIFT)!=0);
+        audio.drive(race);
+        if(state==COUNTDOWN){
+            // s321b has about 77 ms of leading encoder delay on SoundPool.
+            if(++countdown==92)audio.play("s321b");
+            if(countdown==500){
+                audio.stop("s321b");audio.volume(.75f);
+                race.start();
+                if(demo){race.attract();change(REPLAY);}
+                else change(RACING);
+            }
+        }else if(state==RACING && race.finished){
+            ui.page=0;
+            records.result(track,arcade,race.position,race.timeMs,car);
+            change(RESULT);
+        }else if(state==RESULT && !race.replaying && Math.abs(race.player.mph)<2)race.replay();
+    }
+    @Override public void render(){
+        float dt=resetClock?0:Math.min(.15f,Gdx.graphics.getDeltaTime());
+        resetClock=false;
+        time+=dt;hint-=dt;
+        if(state!=PAUSED)elapsed+=dt;
+        if(pending!=null && (pulse+=dt)>=55f/60){
+            Action go=pending;pending=null;act(go);
+        }
+        if(state==SPONSOR && elapsed>=182f/60)act(Action.PLAY);
+        if(state==MAIN && elapsed>15 && pending==null)act(Action.DEMO);
+        if(state==LOADING){
+            audio.volume(Math.max(.09f,.75f-.6f*elapsed));
+            if(elapsed>=1.1f)start();
+        }
+        GL20 gl=Gdx.gl;
+        gl.glViewport(0,0,Gdx.graphics.getWidth(),Gdx.graphics.getHeight());
+        gl.glClearColor(0,0,0,1);
+        gl.glClear(GL20.GL_COLOR_BUFFER_BIT|GL20.GL_DEPTH_BUFFER_BIT);
+        if(state==INTRO || state==LOADING)intro.draw(elapsed,state==LOADING);
+        if(scene!=null){
+            if(state!=PAUSED){
+                int held=(state==RACING || state==COUNTDOWN) && !demo?hud.input(expert):0;
+                audio.cameraDistance=scene.cameraDistance();
+                if(!resetClock)debt+=dt;
+                while(debt>=.01){simulate(held);debt-=.01;}
+            }
+            scene.draw(camera,state==PAUSED?0:dt);
+        }
+        art.begin();
+        if(state==COUNTDOWN || state==RACING || state==REPLAY)hud.render(race,countdown*.01f,dt,demo);
+        ui.draw();art.end();
+    }
+    @Override public void dispose(){
+        if(scene!=null)scene.dispose();
+        intro.dispose();audio.dispose();hud.dispose();art.dispose();
+    }
+}
