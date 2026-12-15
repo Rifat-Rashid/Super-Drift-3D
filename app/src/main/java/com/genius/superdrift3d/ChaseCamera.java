@@ -57,7 +57,7 @@ final class ChaseCamera {
             pitch = car.pitch;
         } else if (mode == 2) {
             // Hover.fixedChase2 lifts only world Y, by target.yAxis.y * 250.
-            eye.set(target).mulAdd(forward,-1000).add(0,250*cp*(float)cos(car.roll),0);
+            eye.set(target).mulAdd(forward,-1000).add(0,250*cp*abs((float)cos(car.roll)),0);
             yaw = car.yaw;
             pitch = (float)atan2(target.y-eye.y,1000*cp) + tilt;
         }

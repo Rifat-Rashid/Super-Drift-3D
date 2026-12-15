@@ -237,6 +237,9 @@ final class Road {
             start.y+=100;
             for (int i=0;i<cell.faces.size();i++) {
                 Face f=cell.faces.get(i);
+                // Floor probes are for drawing. A projecting wall edge can pull
+                // one corner of a car's shadow up above the guardrail.
+                if (f.n.y<=.5) continue;
                 if (ray.intersects(f.a,f.b,f.c,f.n,start,dest)) {
                     to[1]=(float)ray.hit.y;
                     return;

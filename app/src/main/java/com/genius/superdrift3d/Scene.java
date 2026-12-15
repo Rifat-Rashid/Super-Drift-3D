@@ -177,7 +177,7 @@ final class Scene {
         Surface(String name,IndexedBatch batch) {
             texture=image(name);
             mesh=upload(batch);
-            // Original TexScroll advances in pixels on 10 ms simulation ticks.
+            // TexScroll is attached to a display model and advances per stage frame.
             int w=texture.getWidth();
             switch(name) {
                 case "checkPoint01.png": case "start01.png": case "goal01.png":
@@ -223,6 +223,16 @@ final class Scene {
                 }
             }
         }
+        void sample(float t) {
+            car.sample(simulation,t);
+            // Only the four wheel spheres collide. When the car lands on its roof
+            // the simulated centre can be below the asphalt until the automatic reset.
+            // Correct the display pose before placing the camera, leaving the race alone.
+            if (abs(car.roll)>PI/2) {
+                float ground=floor(null,car.x,car.y,car.z,2*h);
+                keepRoofAboveRoad(car,h,ground,roadBias());
+            }
+        }
         void draw() {
             pose.setToTranslation(car.x,car.y,car.z).rotateRad(Vector3.Y,car.yaw)
                     .rotateRad(Vector3.X,-car.pitch).rotateRad(Vector3.Z,-car.roll);
@@ -249,7 +259,7 @@ final class Scene {
                 if (abs(y-ground)>350) y=ground;
                 shadowPoints[i*3]=x;
                 // The CC beach road is up to 22 units above the collision shell.
-                shadowPoints[i*3+1]=y+(race.course==0?25:6);
+                shadowPoints[i*3+1]=y+roadBias();
                 shadowPoints[i*3+2]=z;
             }
             for (int i:SHADOW) {
@@ -261,6 +271,18 @@ final class Scene {
                 spriteVerts[ptr++]=Color.toFloatBits(0f,0f,0f,.5f);
             }
         }
+    }
+
+    private float roadBias() {
+        return race.course==0?25:6;
+    }
+
+    static void keepRoofAboveRoad(Race.Pose car,float halfHeight,float ground,float bias) {
+        // The axle centres sit 50 units above the collision surface. Bound the
+        // correction by the inverted portion of the roll so it fades on either side.
+        float inverted=max(0f,(float)(-cos(car.roll)*cos(car.pitch)));
+        float limit=inverted*(2*halfHeight-100+bias);
+        car.y+=min(limit,max(0,ground+bias+halfHeight-car.y));
     }
 
     private final float[] shadowPoints=new float[27];
@@ -280,10 +302,10 @@ final class Scene {
     void draw(int mode,float deltaSeconds,boolean smooth) {
         float dt=max(0,min(deltaSeconds,.05f));
         time+=dt;
-        frame=smooth?time*100:(int)(time*100);
+        frame=smooth?time*60:(int)(time*60);
         float t=smooth?race.fraction():1;
-        player.car.sample(player.simulation,t);
-        if (cpu!=null) cpu.car.sample(cpu.simulation,t);
+        player.sample(t);
+        if (cpu!=null) cpu.sample(t);
         float aspect=Gdx.graphics.getWidth()/(float)Gdx.graphics.getHeight();
         camera.update(race,player.car,mode,dt,aspect,smooth);
         GL20 gl=Gdx.gl;

@@ -18,6 +18,83 @@ public class SceneTest {
         catch (IOException e) { throw new IllegalArgumentException(path,e); }
     }
 
+    @Test public void coastalScreensFaceTheApproachingDriver() {
+        // The outside of the wall is a different mesh. With back-face culling
+        // these triangles alone close the gap between the road and the sea.
+        for (String name:new String[]{"RSscreen1","SD3Dscreen2"}) {
+            CourseMesh wall=CourseMesh.read(open("mesh/"+name+".bin"))[0];
+            Vector3 eye=name.equals("RSscreen1") ? new Vector3(-11804,-2063,66238)
+                    : new Vector3(-18000,-15000,107000);
+            assertTrue(wall.indices.length>0);
+            for (int i=0;i<wall.indices.length;i+=3) {
+                Vector3 a=vertex(wall,i),b=vertex(wall,i+1),c=vertex(wall,i+2);
+                Vector3 normal=b.sub(a).crs(c.sub(a));
+                assertTrue(name+" face "+i/3,normal.dot(new Vector3(eye).sub(a))>0);
+            }
+        }
+    }
+
+    private static Vector3 vertex(CourseMesh mesh,int corner) {
+        int j=mesh.indices[corner]*3;
+        return new Vector3(mesh.xyz[j]+mesh.x,mesh.xyz[j+1]+mesh.y,mesh.xyz[j+2]+mesh.z);
+    }
+
+    @Test public void coastalDecksStayCloseToTheWheelSurface() {
+        Race race=new Race(0,"HachiRoku",false,false,this::open,new Random(42));
+        // Probe the two downhill joins where the pavement covered the chassis.
+        checkDeck(race,"T1Overpasses",-57621.53f,-1989.2f,39723.48f);
+        checkDeck(race,"T1City",-6474.87f,-18172.55f,111462.84f);
+    }
+
+    private void checkDeck(Race race,String name,float x,float y,float z) {
+        Road deck=new Road();
+        for (CourseMesh mesh:CourseMesh.read(open("mesh/"+name+".bin"))) deck.include(mesh);
+        float[] from={x,y,z}, visible={x,y-500,z}, collision=visible.clone();
+        race.moveCamera(from,collision,1);
+        deck.clip(from,visible,1);
+        assertTrue(name,collision[1]>y-500);
+        // Half a tyre diameter is enough to hide the wheel centre.
+        assertEquals(name,collision[1],visible[1],50f);
+    }
+
+    @Test public void overturnedCarShowsItsRoofOnTheRoadUntilRecovery() {
+        Race race=new Race(0,"HachiRoku",false,false,this::open,new Random(42));
+        Race.Car c=race.player;
+        for (int i=0;i<500;i++) race.tick(false,false,false,false,false);
+        race.start();
+        // Exchange both wheel pairs. Their heights are nearly equal whether
+        // the roof or the tyres are facing the pavement.
+        for (int i=0;i<4;i+=2) {
+            Road.V left=new Road.V().set(c.wheel(i));
+            c.wheel(i).set(c.wheel(i+1));
+            c.wheel(i+1).set(left);
+        }
+        race.tick(false,false,false,false,false);
+        float bodyY=c.y;
+        float[] from={c.x,c.y,c.z},to={c.x,c.y-300,c.z};
+        race.moveCamera(from,to,1);
+        float surface=to[1];
+        assertTrue(bodyY<surface);
+        Race.Pose pose=new Race.Pose();
+        pose.sample(c,1);
+        assertTrue(Math.cos(pose.roll)<-.99);
+        Scene.keepRoofAboveRoad(pose,125,surface,25);
+        assertTrue(pose.y-125>=surface+22);
+        assertEquals(bodyY,c.y,0);
+        ChaseCamera camera=new ChaseCamera();
+        camera.update(race,pose,2,1/60f,2f,false);
+        assertTrue(camera.eye.y>surface);
+        pose.y=surface+600;
+        Scene.keepRoofAboveRoad(pose,125,surface,25);
+        assertEquals(surface+600,pose.y,0);
+        for (int i=0;i<120;i++) race.rendered(1/60f);
+        assertEquals(bodyY,c.y,0);
+        race.rendered(1/60f);
+        pose.sample(c,.5f);
+        assertTrue(pose.y>surface);
+        assertTrue(Math.cos(pose.roll)>.99);
+    }
+
     @Test public void allMeshReferencesResolve() {
         String[] files = new File(assets,"mesh").list((dir,name) -> name.endsWith(".bin"));
         assertNotNull(files);

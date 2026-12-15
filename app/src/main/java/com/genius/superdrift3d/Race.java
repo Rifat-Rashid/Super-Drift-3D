@@ -218,6 +218,7 @@ final class Race {
         private final double width,height,depth,axle,wheelbase,diagonal,torque,driftForce;
         private double aheadDistance,velocity,forwardForce,driveForce,acceleration,engineSpeed,rotation;
         private double steerAngle,steering,driftAngle,throttle;
+        private float wheelTilt;
         private boolean reversing,forward,wall,roadContact,countering,great,amazing,spinning;
         private int gripCount,driftCount,holdL,holdR,tapL,tapR,wallCount;
         private int splineIndex;
@@ -310,7 +311,12 @@ final class Race {
             x=(float)center.x; y=(float)center.y; z=(float)center.z;
             yaw=(float)atan2(frontAxis.x,frontAxis.z);
             pitch=(float)atan2(frontAxis.y,hypot(frontAxis.x,frontAxis.z));
-            roll=(float)atan2(a.y-b.y,hypot(a.x-b.x,a.z-b.z));
+            // The suspension uses the front axle's slope, which folds at 90 degrees.
+            // The body rotates through a full turn about the forward axis. Project
+            // the wheel plane normal onto the unbanked right and up axes.
+            wheelTilt=(float)atan2(a.y-b.y,hypot(a.x-b.x,a.z-b.z));
+            roll=(float)atan2(upAxis.x*frontAxis.z-upAxis.z*frontAxis.x,
+                    upAxis.y-frontAxis.y*upAxis.dot(frontAxis));
         }
 
         private double angleTo(V direction) {
@@ -488,9 +494,9 @@ final class Race {
                     }
                 }
             }
-            if (abs(roll)>.2) {
+            if (abs(wheelTilt)>.2) {
                 for (int i=0;i<4;i++)
-                    wheels[i].vel.y+=((i&1)==0)==(roll>0) ? -1.43 : count==0 ? 1.43 : 0;
+                    wheels[i].vel.y+=((i&1)==0)==(wheelTilt>0) ? -1.43 : count==0 ? 1.43 : 0;
             }
         }
 
