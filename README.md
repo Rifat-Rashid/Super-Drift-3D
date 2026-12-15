@@ -19,6 +19,18 @@ On Windows use `gradlew.bat`. The default release targets arm64-v8a. For an x86_
 
 Release builds enable R8 and resource shrinking. They use your local Android debug key for installation and testing. Configure your own release signing before distribution. The package name is `com.genius.superdrift3d`.
 
+## Global best times
+
+On the scoreboard or after a win, tap either arrow around **Local Best Times** to switch between local and global results. Tap the course tabs to change tracks on the scoreboard. The bottom arrows page through ten ranks at a time. A saved page remains visible during a refresh or if the connection fails. A page that has never loaded shows blank records until it succeeds.
+
+The game only reads public results. It never registers a player or uploads scores. Local times, medals and unlocks stay separate. To connect a build to the [leaderboard Worker](server/README.md), set the Gradle property `leaderboardUrl` or environment variable `LEADERBOARD_URL` to its public HTTPS origin before building. For example, replace the example host below with the URL from Wrangler.
+
+```sh
+./gradlew assembleRelease -PleaderboardUrl=https://super-drift-leaderboard.example.workers.dev
+```
+
+Without an origin, Global shows blank rows and makes no network requests. The cache is private to the app and keyed by origin, course and page. Reopening a page within 15 seconds of a successful fetch reuses that result.
+
 ## Play
 
 Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Touch the arrows to steer and hold Gas or Brake. In Easy mode, hold Drift while steering to accelerate into a slide, then return to Gas and countersteer. In Expert mode, lift off the gas at speed, steer hard and accelerate again.

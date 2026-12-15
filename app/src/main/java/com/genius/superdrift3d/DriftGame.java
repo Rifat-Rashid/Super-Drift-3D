@@ -18,6 +18,7 @@ public final class DriftGame extends ApplicationAdapter {
     Art art;
     Audio audio;
     Records records;
+    GlobalTimes globalTimes;
     Race race;
     private Scene scene;
     private Intro intro;
@@ -36,6 +37,8 @@ public final class DriftGame extends ApplicationAdapter {
     @Override public void create(){
         art=new Art();ui=new Menus(this);hud=new Hud(art);
         records=new Records(Gdx.app.getPreferences("SuperDrift"));
+        globalTimes=new GlobalTimes(BuildConfig.LEADERBOARD_URL,
+                ((MainActivity)Gdx.app).getSharedPreferences("GlobalTimes",0));
         applyFps();
         intro=new Intro(art);audio=new Audio();
         Gdx.input.setInputProcessor(new Controls());
@@ -108,9 +111,9 @@ public final class DriftGame extends ApplicationAdapter {
         }
     }
     private void select(int course){
-        ui.page=0;
         track=course;
-        if(state!=SCORES)change(CARS);
+        if(state==SCORES)ui.showPage(ui.global!=null,0);
+        else change(CARS);
     }
     private void chooseCar(String name){car=name;change(MODES);}
     private void act(Action action){
@@ -124,9 +127,10 @@ public final class DriftGame extends ApplicationAdapter {
                 applyFps();
                 break;
             case CREDITS:change(CREDITS);break;
-            case PREV:ui.page--;break;
-            case NEXT:ui.page++;break;
-            case SCORES:ui.page=0;change(SCORES);break;
+            case PREV:ui.showPage(ui.global!=null,ui.page-1);break;
+            case NEXT:ui.showPage(ui.global!=null,ui.page+1);break;
+            case BOARD:ui.showPage(ui.global==null,0);break;
+            case SCORES:ui.showPage(false,0);change(SCORES);break;
             case HOME:home();break;
             case BACK:back();break;
             case MORE:Gdx.net.openURI("https://www.newgrounds.com/game/drivinggames");break;
@@ -153,6 +157,7 @@ public final class DriftGame extends ApplicationAdapter {
         if(action==null || pending!=null)return;
         switch(action){
             case FPS60:case FPS120:
+            case BOARD:case PREV:case NEXT:
             case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:
                 act(action);break;
             case MORE:audio.play("powerup01");act(action);break;
@@ -216,7 +221,7 @@ public final class DriftGame extends ApplicationAdapter {
         race.tick((mask&UP)!=0,(mask&DOWN)!=0,(mask&LEFT)!=0,(mask&RIGHT)!=0,(mask&SHIFT)!=0);
         audio.events(race);
         if(state==RACING && race.finished){
-            ui.page=0;
+            ui.showPage(false,0);
             records.result(track,arcade,race.position,race.timeMs,car);
             change(RESULT);
         }
@@ -270,6 +275,7 @@ public final class DriftGame extends ApplicationAdapter {
         ui.draw();art.end();
     }
     @Override public void dispose(){
+        globalTimes.dispose();
         if(scene!=null)scene.dispose();
         intro.dispose();audio.dispose();hud.dispose();art.dispose();
     }

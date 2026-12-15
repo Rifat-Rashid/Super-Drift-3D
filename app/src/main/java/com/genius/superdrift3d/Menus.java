@@ -8,7 +8,7 @@ final class Menus {
     enum Action {
         PLAY, ARCADE, TRIAL, SCORES, CONTROLS, OPTIONS, FPS60, FPS120, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
-        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD
     }
     private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","OPTIONS","CREDITS"};
     private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.OPTIONS,Action.CREDITS};
@@ -26,6 +26,12 @@ final class Menus {
     private final float[] regions=new float[128];
     private int count;
     int page;
+    GlobalTimes.Slot global;
+    void showPage(boolean online,int index){
+        page=Math.max(0,Math.min(4,index));
+        global=online?g.globalTimes.open(g.track,page):null;
+        clear();
+    }
     private float mx=-1000,my=-1000;
     Menus(DriftGame game){this.g=game;a=game.art;}
     void clear(){count=0;mx=-1000;}
@@ -186,17 +192,37 @@ final class Menus {
     private void board(float x,float y){
         a.box(x,y,434,318,0,.89f);
         a.txt(TRACKS[g.track],x,y-129,4,20);
-        a.txt("LOCAL BEST TIMES",x,y-99,0,14);
+        boolean online=global!=null;
+        GlobalTimes.Page data=online?global.page:null;
+        a.text("<",x-111,y-99,0,22,ICE,true);
+        a.txt(online?"GLOBAL BEST TIMES":"LOCAL BEST TIMES",x,y-99,0,15);
+        a.text(">",x+111,y-99,0,22,ICE,true);
+        hit(Action.BOARD,x,y-99,284,39);
         if(page>0)small(Action.PREV,"<<",x-164,y+135,76);
-        if(page<4 && g.records.time(g.track,(page+1)*10)!=0)small(Action.NEXT,">>",x+164,y+135,76);
+        if(page<4 && (online?data!=null && data.hasNext:g.records.time(g.track,(page+1)*10)!=0))
+            small(Action.NEXT,">>",x+164,y+135,76);
         for(int j=0;j<10;j++){
             int i=j+page*10;
-            int t=g.records.time(g.track,i);
+            int t=online?(data==null?0:data.times[j]):g.records.time(g.track,i);
             float row=y-74+j*20;
             int color=i==0?0xffcc33:WHITE;
             a.text(Integer.toString(i+1),x-186,row,3,14,color,false);
-            a.text(g.records.car(g.track,i),x-138,row,0,15,color,false);
-            a.text(t==0?"--:--:--":clock(t),x+60,row,3,14,color,false);
+            if(online){
+                if(t!=0){
+                    a.field(data.names[j],x-151,row,0,14,color,147);
+                    a.field(data.cars[j],x+4,row,0,13,color,86);
+                }
+                a.field(t==0?"--:--:--":clock(t),x+98,row,3,14,color,106);
+            }else{
+                a.text(g.records.car(g.track,i),x-138,row,0,15,color,false);
+                a.text(t==0?"--:--:--":clock(t),x+60,row,3,14,color,false);
+            }
+        }
+        if(online){
+            String status=global.loading?"UPDATING":global.unavailable?(data==null?"OFFLINE":"SAVED TIMES")
+                    :data==null || data.times[0]==0?"NO TIMES YET":"GLOBAL";
+            a.text(status,x,y+133,0,14,ICE,true);
+            return;
         }
         int n=g.records.medals(g.track);
         if(n!=0)a.text(MEDALS[n-1],x,y+133,3,14,ICE,true);
