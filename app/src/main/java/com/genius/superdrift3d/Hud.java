@@ -14,6 +14,7 @@ final class Hud {
     private final Art a;
     private final Texture dial;
     private final Pixmap circle;
+    private static final String[] DIGITS={"0","1","2","3","4","5","6","7","8","9"};
     private float needle;
     int held;
     Hud(Art a){
@@ -63,9 +64,13 @@ final class Hud {
         if(race.replaying){
             a.rect(a.left,a.top,a.right-a.left,42,BLACK,.65f);
             a.rect(a.left,a.bottom-42,a.right-a.left,42,BLACK,.65f);
-            if(!demo)a.txt("REPLAY",375,a.top+20,4,20);
-            else a.txt("DEVELOPER REPLAY",375,a.top+20,4,20);
+            a.txt(demo?"DEVELOPER REPLAY":"REPLAY",375,a.top+20,3,24);
             a.text(Records.clock(race.replayMs),x,a.top+20,3,14,WHITE,false);
+        }
+        // The original only hides the timing fields at the finish. CarReplay
+        // continues feeding the tachometer while the result menu is open.
+        if(race.replaying || race.finished){
+            gauge(a.safeRight-79,a.bottom-79,car,dt);
             return;
         }
         a.text("POSITION: "+race.position,x,a.top+14,3,14,WHITE,false);
@@ -99,11 +104,11 @@ final class Hud {
         }
         for(int i=0;i<=9;i++){
             double angle=toRadians(-230+280*i/9f);
-            a.txt(Integer.toString(i),x+(float)cos(angle)*55,y+(float)sin(angle)*55,2,12);
+            a.txt(DIGITS[i],x+(float)cos(angle)*55,y+(float)sin(angle)*55,2,12);
         }
         a.box(x,y-35,14,14,0,1);a.box(x,y+25,46,20,0,1);
         a.pic("logo02a.png",x,y-16,86,22,1);
-        a.txt(car.gear<0?"R":car.gear==0?"N":Integer.toString(car.gear),x,y-35,2,12);
+        a.txt(car.gear<0?"R":car.gear==0?"N":DIGITS[car.gear],x,y-35,2,12);
         a.text(Integer.toString((int)abs(car.mph)),x-21,y+25,2,20,0xffcc33,false);
         a.txt("MPH",x,y+43,2,12);a.txt("RPM",x,y+55,2,12);
         needle+=(-230+car.rpm*(280f/7700)-needle)*(1-(float)pow(.9,dt*60));

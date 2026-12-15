@@ -64,6 +64,54 @@ public class RaceTest {
         assertFalse(demo.replaying);
     }
 
+    @Test public void elapsedTimeAndDrivingAreIndependentOfDisplayRate() {
+        Race r=race(1,"HachiRoku",false,false);
+        float z=0;
+        for (int hz:new int[]{30,60,90,120,144}) {
+            r.restart();
+            countdown(r,1);
+            for (int frame=0;frame<5*hz;frame++) {
+                int ticks=r.frameTicks(1f/hz);
+                for (int i=0;i<ticks;i++) press(r,1);
+            }
+            assertEquals(5000,r.timeMs);
+            if(hz==30) z=r.player.z;
+            else assertEquals(z,r.player.z,.01);
+        }
+        int ticks=r.frameTicks(.75f);
+        assertTrue(ticks<=15);
+        for(int i=0;i<ticks;i++)press(r,1);
+        assertEquals(5750,r.timeMs);
+        assertEquals(5750,r.lapMs);
+        // An attract-mode stall must not accrue race time.
+        r.restart();
+        r.attract();
+        ticks=r.frameTicks(1f);
+        for(int i=0;i<ticks;i++)press(r,1);
+        assertEquals(0,r.timeMs);
+    }
+
+    @Test public void replayRestoresRecordedInstrumentsAndKeepsTheFinalTime() {
+        Race r=race(1,"Skyline",true,false);
+        countdown(r,1);
+        assertEquals(1,r.position);
+        press(r,1);
+        assertEquals(2,r.position);
+        for(int i=1;i<506;i++)press(r,1);
+        int rpm=(int)r.player.rpm, mph=(int)r.player.mph, gear=r.player.gear;
+        assertTrue(mph>80 && gear>1);
+        for(int i=506;!r.finished && i<20000;i++)press(r,1);
+        assertTrue(r.finished);
+        int finish=r.timeMs;
+        for(int i=0;!r.replaying && i<2000;i++)press(r,0);
+        assertTrue("After coasting, the result menu should show a replay",r.replaying);
+        for(int i=0;i<500;i++)press(r,0);
+        assertEquals(rpm,(int)r.player.rpm);
+        assertEquals(mph,(int)r.player.mph);
+        assertEquals(gear,r.player.gear);
+        assertEquals(finish,r.timeMs);
+    }
+
     @Test public void timedThrottleLiftAndManualDriftAreDifferent() {
         for (int mode=0;mode<3;mode++) {
             Race r=race(2,"HachiRoku",false,mode!=0);
