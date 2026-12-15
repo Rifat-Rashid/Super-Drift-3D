@@ -6,7 +6,8 @@ plugins {
 
 val gdx = "1.14.2"
 val leaderboardUrl = providers.gradleProperty("leaderboardUrl")
-    .orElse(providers.environmentVariable("LEADERBOARD_URL")).getOrElse("").trim().trimEnd('/')
+    .orElse(providers.environmentVariable("LEADERBOARD_URL"))
+    .getOrElse("https://super-drift-leaderboard.superdrift.workers.dev").trim().trimEnd('/')
 require(leaderboardUrl.isEmpty() || leaderboardUrl.matches(Regex("https://[a-zA-Z0-9.-]+"))) {
     "leaderboardUrl must be an HTTPS origin without a path"
 }

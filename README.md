@@ -2,7 +2,7 @@
 
 A native Java and libGDX racing game for Android 7.0 and newer. Arcade races pit you against a rival. Time Trials lets you race the clock. Win Neon Good Times in Arcade to unlock the Testarossa.
 
-The three courses, five cars, developer replay and music are included. The game works offline. Scores, medals and the car unlock are local to the app. Sponsor links open in the browser only when selected.
+The three courses, five cars, developer replay and music are included. The game works offline. Local times, medals and the car unlock are saved on the device. Sharing new personal bests is optional. Sponsor links open in the browser only when selected.
 
 ## Build
 
@@ -23,13 +23,19 @@ Release builds enable R8 and resource shrinking. They use your local Android deb
 
 On the scoreboard or after a win, tap either arrow around **Local Best Times** to switch between local and global results. Tap the course tabs to change tracks on the scoreboard. The bottom arrows page through ten ranks at a time. A saved page remains visible during a refresh or if the connection fails. A page that has never loaded shows blank records until it succeeds.
 
-The game only reads public results. It never registers a player or uploads scores. Local times, medals and unlocks stay separate. To connect a build to the [leaderboard Worker](server/README.md), set the Gradle property `leaderboardUrl` or environment variable `LEADERBOARD_URL` to its public HTTPS origin before building. For example, replace the example host below with the URL from Wrangler.
+**Options → Share Best Times** is on by default. The first eligible finish creates a guest with a random name such as `RACER 8D14A3`. Options shows your name and the global board highlights your row. The guest credential stays in private app storage, outside Android backups. Clearing app data or reinstalling loses access to that guest.
+
+Arcade wins and completed Time Trials share a single personal best per course. The app sends the course, car, mode, first-place finish and lap times in milliseconds. The public top 50 shows the guest name and ID, car, mode, rank and total time. Losses, replays and past local records are never uploaded. Older records lack the individual lap times and mode.
+
+The results screen shows the submission status below the medal. If offline, the game saves the fastest pending run per course and retries while open or on the next launch. Turning sharing off clears unsent runs and keeps new results local. It leaves previously posted times intact.
+
+Builds use the game's deployed [leaderboard Worker](server/README.md) by default. To use your own Worker, set the Gradle property `leaderboardUrl` or environment variable `LEADERBOARD_URL` to its public HTTPS origin.
 
 ```sh
 ./gradlew assembleRelease -PleaderboardUrl=https://super-drift-leaderboard.example.workers.dev
 ```
 
-Without an origin, Global shows blank rows and makes no network requests. The cache is private to the app and keyed by origin, course and page. Reopening a page within 15 seconds of a successful fetch reuses that result.
+Use `-PleaderboardUrl=` for a fully offline build. Global then shows blank rows and makes no requests. Each origin has a separate guest, upload queue and page cache. Reopening a page within 15 seconds reuses the saved result unless a submission changed that course.
 
 ## Play
 

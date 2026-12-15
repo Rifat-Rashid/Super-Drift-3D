@@ -50,6 +50,7 @@ public final class DriftGame extends ApplicationAdapter {
         ((MainActivity)Gdx.app).requestFps(fps);
     }
     private void change(State target){
+        if(state==SCORES || state==RESULT)globalTimes.close();
         state=target;elapsed=0;pending=null;ui.clear();
         Gdx.app.log("SuperDrift","Entered "+target);
     }
@@ -91,11 +92,13 @@ public final class DriftGame extends ApplicationAdapter {
         }
     }
     @Override public void pause(){
+        globalTimes.scores.pause();
         if(state==COUNTDOWN)audio.pauseCountdown(true);
         if(state!=PAUSED)pauseGame();
         audio.pause();
     }
     @Override public void resume(){
+        globalTimes.scores.resume();
         resetClock=true;audio.resume();
         if(state==COUNTDOWN)audio.pauseCountdown(false);
     }
@@ -122,6 +125,7 @@ public final class DriftGame extends ApplicationAdapter {
             case ARCADE: case TRIAL:arcade=action==Action.ARCADE;change(COURSES);break;
             case CONTROLS:change(HELP);break;
             case OPTIONS:change(OPTIONS);break;
+            case SHARE:globalTimes.scores.setEnabled(!globalTimes.scores.enabled);break;
             case FPS60:case FPS120:
                 records.setFps(action==Action.FPS120?120:60);
                 applyFps();
@@ -156,7 +160,7 @@ public final class DriftGame extends ApplicationAdapter {
     private void click(Action action){
         if(action==null || pending!=null)return;
         switch(action){
-            case FPS60:case FPS120:
+            case FPS60:case FPS120:case SHARE:
             case BOARD:case PREV:case NEXT:
             case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:
                 act(action);break;
@@ -223,6 +227,7 @@ public final class DriftGame extends ApplicationAdapter {
         if(state==RACING && race.finished){
             ui.showPage(false,0);
             records.result(track,arcade,race.position,race.timeMs,car);
+            globalTimes.scores.finish(track,arcade,race.position,race.timeMs,car,race.lapTimes);
             change(RESULT);
         }
     }

@@ -8,7 +8,7 @@ final class Menus {
     enum Action {
         PLAY, ARCADE, TRIAL, SCORES, CONTROLS, OPTIONS, FPS60, FPS120, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
-        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD, SHARE
     }
     private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","OPTIONS","CREDITS"};
     private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.OPTIONS,Action.CREDITS};
@@ -30,6 +30,7 @@ final class Menus {
     void showPage(boolean online,int index){
         page=Math.max(0,Math.min(4,index));
         global=online?g.globalTimes.open(g.track,page):null;
+        if(!online)g.globalTimes.close();
         clear();
     }
     private float mx=-1000,my=-1000;
@@ -121,12 +122,21 @@ final class Menus {
                 break;
             case OPTIONS:
                 a.pic("logo01.png",375,50);
-                a.box(375,226,458,218,BLACK,.91f);
-                a.txt("OPTIONS",375,148,4,26);
-                a.txt("FRAME RATE",375,185,0,16);
+                a.box(375,232,458,270,BLACK,.91f);
+                a.txt("OPTIONS",375,125,4,26);
+                a.txt("FRAME RATE",375,161,0,16);
                 rateButton(Action.FPS60,275,"60 FPS",g.fps==60);
                 rateButton(Action.FPS120,475,"120 FPS",g.fps==120);
-                a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,290,0,15);
+                a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,248,0,15);
+                if(g.globalTimes.configured()){
+                    ScoreSync scores=g.globalTimes.scores;
+                    a.box(375,299,378,40,WHITE,.16f);
+                    a.text("SHARE BEST TIMES",201,299,0,17,WHITE,false);
+                    a.text(scores.enabled?"ON":"OFF",520,299,4,21,scores.enabled?ICE:WHITE,true);
+                    highlight(Action.SHARE,375,299,378,40);
+                    a.txt(!scores.enabled?"NEW TIMES STAY ON THIS DEVICE":
+                            scores.name.isEmpty()?"POST TO GLOBAL WITH A RANDOM NAME":"GLOBAL NAME   "+scores.name,375,343,0,14);
+                }else a.txt("LOCAL SCORES ONLY",375,305,0,15);
                 break;
             case COURSES:
                 tile(Action.CHERRY,"cm_button.jpg",225,110,"BEGINNER");
@@ -174,9 +184,9 @@ final class Menus {
         sounds();
     }
     private void rateButton(Action action,float x,String text,boolean selected){
-        a.box(x,236,178,50,selected?ICE:WHITE,selected?1:.16f);
-        a.text(text,x,236,4,22,selected?BLACK:WHITE,true);
-        highlight(action,x,236,178,50);
+        a.box(x,205,178,50,selected?ICE:WHITE,selected?1:.16f);
+        a.text(text,x,205,4,22,selected?BLACK:WHITE,true);
+        highlight(action,x,205,178,50);
     }
     private void drift(float x,Action act,String name,String[] lines){
         a.box(x,244,360,200,BLACK,.65f);
@@ -193,6 +203,7 @@ final class Menus {
         a.box(x,y,434,318,0,.89f);
         a.txt(TRACKS[g.track],x,y-129,4,20);
         boolean online=global!=null;
+        ScoreSync scores=g.globalTimes.scores;
         GlobalTimes.Page data=online?global.page:null;
         a.text("<",x-111,y-99,0,22,ICE,true);
         a.txt(online?"GLOBAL BEST TIMES":"LOCAL BEST TIMES",x,y-99,0,15);
@@ -206,6 +217,10 @@ final class Menus {
             int t=online?(data==null?0:data.times[j]):g.records.time(g.track,i);
             float row=y-74+j*20;
             int color=i==0?0xffcc33:WHITE;
+            if(online && t!=0 && !scores.playerId.isEmpty() && scores.playerId.equals(data.ids[j])){
+                a.box(x,row,412,19,ICE,.20f);
+                color=ICE;
+            }
             a.text(Integer.toString(i+1),x-186,row,3,14,color,false);
             if(online){
                 if(t!=0){
@@ -220,12 +235,14 @@ final class Menus {
         }
         if(online){
             String status=global.loading?"UPDATING":global.unavailable?(data==null?"OFFLINE":"SAVED TIMES")
-                    :data==null || data.times[0]==0?"NO TIMES YET":"GLOBAL";
+                    :data==null || data.times[0]==0?"NO TIMES YET":scores.name.isEmpty()?"GLOBAL":scores.name;
             a.text(status,x,y+133,0,14,ICE,true);
             return;
         }
         int n=g.records.medals(g.track);
-        if(n!=0)a.text(MEDALS[n-1],x,y+133,3,14,ICE,true);
+        String status=g.state==RESULT?scores.status(g.track):null;
+        if(n!=0)a.text(MEDALS[n-1],x,y+(status==null?133:125),3,14,ICE,true);
+        if(status!=null)a.text(status,x,y+145,0,13,WHITE,true);
     }
     private void results(){
         boolean win=g.race.position==1;
