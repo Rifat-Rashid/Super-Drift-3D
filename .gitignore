@@ -1,8 +1,20 @@
-# Only the Android game, build, tests and repository checks belong here.
+# Only the Android game, leaderboard, builds, tests and repository checks belong here.
 /*
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/server/
+/server/*
+!/server/README.md
+!/server/package.json
+!/server/package-lock.json
+!/server/wrangler.jsonc
+!/server/src/
+!/server/migrations/
+!/server/test/
+**/node_modules/
+**/.env*
+**/.dev.vars*
 !/.github/
 !/.github/workflows/
 !/build.gradle.kts
