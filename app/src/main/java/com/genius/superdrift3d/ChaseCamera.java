@@ -14,7 +14,7 @@ final class ChaseCamera {
     private float dist = 3000, clock, yaw, pitch;
     private float fixedYaw, fixedPitch, hoverSkyYaw, hoverSkyPitch;
     float skyYaw, skyPitch, aspect;
-    private int lastMode = -1;
+    private int lastMode = -1, lastReset;
 
     private static float angle(float radians) {
         return (float)atan2(sin(radians),cos(radians));
@@ -36,11 +36,19 @@ final class ChaseCamera {
         float cp = (float)cos(car.pitch);
         forward.set((float)sin(car.yaw)*cp,(float)sin(car.pitch),(float)cos(car.yaw)*cp);
         float tilt=race.attractMode ? 0 : car.pitch*.5f;
+        // A reset can move the car right through the old camera position.
+        // Start the chase behind the new heading before applying follow lag.
+        boolean recovered=lastMode>=0 && mode==0 && lastReset!=race.player.resetCount;
+        lastReset=race.player.resetCount;
         // Keep the fixed chase pose when switching back to hover, as in changeCamType.
-        if (lastMode<0 || eye.dst2(target) > 10000f*10000f || (lastMode==1 && mode==0)) {
+        if (recovered || lastMode<0 || eye.dst2(target) > 10000f*10000f || (lastMode==1 && mode==0)) {
             eye.set(target).mulAdd(forward, -1000);
             skyYaw = yaw = car.yaw;
             skyPitch = pitch = car.pitch;
+            if (recovered) {
+                eye.y+=400;
+                skyPitch=pitch=(float)atan2(target.y-eye.y,1000*cp);
+            }
             if (lastMode != -1) dist = 1000;
         }
         if (mode==1 && lastMode!=1) {
@@ -83,13 +91,13 @@ final class ChaseCamera {
             }
         }
         if (mode==0) {
-            // A reset can put the target behind the camera. Restrict only extreme
-            // errors, retaining the native lag over normal banks and approaches.
+            // Leave extra room below the target for the rear bumper on steep
+            // climbs, particularly the glass ramp above Coastal City.
             float dx=target.x-eye.x, dz=target.z-eye.z;
             float centre=(float)atan2(target.y-eye.y,hypot(dx,dz));
             float turn=angle((float)atan2(dx,dz)-yaw);
             float correction=turn-max(-.42f,min(.42f,turn));
-            float rise=max(centre-.245f,min(centre+.245f,pitch))-pitch;
+            float rise=max(centre-.245f,min(centre+.10f,pitch))-pitch;
             yaw+=correction; skyYaw+=correction;
             pitch+=rise; skyPitch+=rise;
         }

@@ -254,6 +254,31 @@ public class SceneTest {
         assertEquals(-1,near.prj(camera.projection).z,.001);
     }
 
+    @Test public void chaseFramesTheWholeCarOnTheFirstFrameAfterReset() {
+        Race race=new Race(0,"HachiRoku",false,false,this::open,new Random(42));
+        Race.Car car=race.player;
+        ChaseCamera camera=new ChaseCamera();
+        race.start();
+        // The car is pointing across the road just before the reset. The old
+        // camera can be less than a car length from the new grid position.
+        Race.Pose old=new Race.Pose();
+        old.set(car);
+        old.yaw+=(float)Math.PI/2;
+        old.x+=850*(float)Math.sin(old.yaw);
+        old.z+=850*(float)Math.cos(old.yaw);
+        camera.update(race,old,2,1/120f,16f/9,true);
+        race.resetVehicle();
+        camera.update(race,car,0,1/120f,16f/9,true);
+        Vector3 point=new Vector3();
+        for (CourseMesh mesh:CourseMesh.read(open("mesh/HachiRoku.bin"))) {
+            for (int i=0;i<mesh.xyz.length;i+=3) {
+                point.set(mesh.xyz[i]+mesh.x,mesh.xyz[i+1]+mesh.y,mesh.xyz[i+2]+mesh.z)
+                        .rotateRad(Vector3.Y,car.yaw).add(car.x,car.y,car.z).prj(camera.projection);
+                assertTrue(Math.abs(point.x)<1 && Math.abs(point.y)<1 && Math.abs(point.z)<1);
+            }
+        }
+    }
+
     @Test public void introLightGradientUsesTheThreeAuthoredStops() {
         float[] gold=Intro.ramp(0xffb50e,90,81);
         // Packed vertex colours are ABGR. libGDX reserves the low alpha bit.

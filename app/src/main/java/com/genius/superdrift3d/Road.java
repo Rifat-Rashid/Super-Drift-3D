@@ -228,6 +228,22 @@ final class Road {
         w.set(dest);
     }
 
+    // A few uphill reset points place a horizontal axle inside the pavement.
+    // Search only one tyre diameter either side, so a bridge above the road
+    // cannot pull the car onto another level.
+    double resetLift(Wheel w) {
+        Cell cell=lookup(cell(w.x),cell(w.z));
+        if (cell==null) return 0;
+        start.set(w.x,w.y+100,w.z);
+        dest.set(w.x,w.y-100,w.z);
+        double lift=0;
+        for (Face f:cell.faces) {
+            if (f.n.y>.5 && ray.intersects(f.a,f.b,f.c,f.n,start,dest))
+                lift=max(lift,ray.hit.y+50.01/f.n.y-w.y);
+        }
+        return lift;
+    }
+
     void clip(float[] from,float[] to,float radius) {
         start.set(from[0],from[1],from[2]);
         dest.set(to[0],to[1],to[2]);

@@ -213,7 +213,7 @@ final class Race {
         boolean frontSkid,rearSkid;
         boolean drift,finished,braking;
         boolean up,down,left,right;
-        int gate,progress,index,stuck,completed;
+        int gate,progress,index,stuck,completed,resetCount;
         private int flipped,collision;
         private final double width,height,depth,axle,wheelbase,diagonal,torque,driftForce;
         private double aheadDistance,velocity,forwardForce,driveForce,acceleration,engineSpeed,rotation;
@@ -250,6 +250,7 @@ final class Race {
 
         private void restart() {
             tape.size=completed=cpuLaps=gate=progress=flipped=collision=boost=skid=0;
+            tape.cuts.clear();
             gripCount=driftCount=holdL=holdR=tapL=tapR=wallCount=0;
             steering=steerAngle=driftAngle=throttle=0;
             steer=mph=rpm=wheelTurn=0;
@@ -268,6 +269,15 @@ final class Race {
             // resetVehicle keeps momentum in AS3, only restart resets velocity.
             // Discard runaway downward velocity after falling entirely off the mesh.
             place(closest,0,velocity>240);
+            double lift=0;
+            for (Wheel w:wheels) lift=max(lift,road.resetLift(w));
+            if (lift>0) {
+                for (Wheel w:wheels) w.y+=lift;
+                orient();
+                snapshot();
+            }
+            if (tape.size>0) tape.cuts.set(tape.size);
+            resetCount++;
         }
 
         private void place(int i,int advance,boolean stop) {
@@ -670,6 +680,7 @@ final class Race {
     private static final class Tape {
         static final int FIELDS=18;
         int[] data=new int[2048*FIELDS];
+        final java.util.BitSet cuts=new java.util.BitSet();
         int size;
         void record(Car car) {
             int p=size++*FIELDS;
@@ -688,6 +699,7 @@ final class Race {
         }
 
         void read(DataInputStream in) throws IOException {
+            cuts.clear();
             size=in.readUnsignedShort();
             if (size*FIELDS>data.length) data=new int[size*FIELDS];
             for (int k=0;k<FIELDS;k++) {
@@ -709,7 +721,8 @@ final class Race {
         void play(Car car,int frame) {
             if (size==0) return;
             int i=min(frame/5,size-1),p=i*FIELDS,q=min(i+1,size-1)*FIELDS;
-            double t=frame%5*.2;
+            // Never blend wheel positions through the terrain across a reset.
+            double t=cuts.get(i+1) ? 0 : frame%5*.2;
             for (Wheel w:car.wheels) {
                 w.set(data[p]+(data[q]-data[p])*t,
                         data[p+1]+(data[q+1]-data[p+1])*t,
@@ -728,6 +741,10 @@ final class Race {
             car.boost=0;
             car.drift=car.skid>0;
             car.orient();
+            if (frame==i*5 && cuts.get(i)) {
+                car.snapshot();
+                car.resetCount++;
+            }
         }
     }
 }
