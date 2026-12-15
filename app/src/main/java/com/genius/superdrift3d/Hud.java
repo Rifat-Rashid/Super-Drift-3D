@@ -35,6 +35,12 @@ final class Hud {
         if(y<a.bottom-115 || x>=a.safeLeft+192)return 0;
         return x<a.safeLeft+86?LEFT:RIGHT;
     }
+    static int pedalZone(float fromRight,boolean expert){
+        if(fromRight<92)return UP;
+        if(fromRight<177)return DOWN;
+        if(!expert && fromRight<266)return SHIFT;
+        return 0;
+    }
     int input(boolean expert){
         int bits=0;
         if(key(Keys.UP)||key(Keys.W))bits|=UP;
@@ -46,10 +52,7 @@ final class Hud {
             float x=a.x(Gdx.input.getX(i)),y=a.y(Gdx.input.getY(i));
             if(y<a.bottom-115)continue;
             bits|=steeringZone(x,y);
-            float r=a.safeRight-x;
-            if(r<92)bits|=UP;
-            else if(r<177)bits|=DOWN;
-            else if(!expert && r<266)bits|=SHIFT|UP;
+            bits|=pedalZone(a.safeRight-x,expert);
         }
         held=bits;
         return bits;

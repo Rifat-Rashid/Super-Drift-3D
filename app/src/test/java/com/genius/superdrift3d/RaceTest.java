@@ -300,6 +300,27 @@ public class RaceTest {
         }
     }
 
+    @Test public void touchDriftRequiresSeparateGasAndSteering() {
+        int drift=Hud.pedalZone(214,false);
+        int gas=Hud.pedalZone(46,false);
+        int brake=Hud.pedalZone(130,false);
+        assertEquals(0,Hud.pedalZone(214,true));
+        Race r=race(2,"HachiRoku",false,false);
+        countdown(r,drift);
+        for(int i=0;i<200;i++)press(r,drift);
+        assertEquals(0,r.player.mph,.1);
+        for(int i=0;i<200;i++)press(r,gas);
+        assertTrue(r.player.mph>5);
+        press(r,drift|Hud.LEFT);
+        assertFalse(r.player.drift);
+        press(r,drift|gas);
+        assertFalse(r.player.drift);
+        press(r,drift|gas|Hud.LEFT);
+        assertTrue(r.player.drift);
+        press(r,drift|brake);
+        assertTrue(r.player.braking);
+    }
+
     @Test public void timedThrottleLiftAndManualDriftAreDifferent() {
         for (int mode=0;mode<3;mode++) {
             Race r=race(2,"HachiRoku",false,mode!=0);
