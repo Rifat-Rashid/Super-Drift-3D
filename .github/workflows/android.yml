@@ -17,6 +17,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: android-actions/setup-android@v3
       - name: Install Android platform and build tools
         run: sdkmanager "platforms;android-37" "build-tools;36.0.0"
       - name: Test the game and build the arm64 release
