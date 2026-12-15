@@ -32,3 +32,5 @@ A keyboard also works. Use the arrows or WASD, Shift for easy drift, C for camer
 ## Checks
 
 The tests simulate wins and losses, lap and checkpoint handling, drifting, camera framing, collision, replay and saved records. Gradle checks every runtime asset against `app/runtime-assets.csv` before building. Update the corresponding path, byte count and SHA-256 when intentionally changing an asset. GitHub Actions also checks the packaged files, native ABI and media compression.
+
+To check music cleanup on Android, open Arcade and stay on the course selection screen. Press the period key eight times to cycle through all four songs twice. Press Home, then reopen the game. Music should pause in the background and resume once. For a heap check, use a debug build and compare Android Studio heap dumps after garbage collection before and after the track changes. Only the current music player should remain reachable from the game. Check for retired `AndroidMusic` objects as well, since libGDX 1.14.2 retains them even after releasing the underlying player.
