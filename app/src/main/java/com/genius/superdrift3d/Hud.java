@@ -31,6 +31,10 @@ final class Hud {
     }
     void dispose(){dial.dispose();circle.dispose();}
     private boolean key(int code){return Gdx.input.isKeyPressed(code);}
+    int steeringZone(float x,float y){
+        if(y<a.bottom-115 || x>=a.safeLeft+192)return 0;
+        return x<a.safeLeft+86?LEFT:RIGHT;
+    }
     int input(boolean expert){
         int bits=0;
         if(key(Keys.UP)||key(Keys.W))bits|=UP;
@@ -41,7 +45,7 @@ final class Hud {
         for(int i=0;i<Gdx.input.getMaxPointers();i++)if(Gdx.input.isTouched(i)){
             float x=a.x(Gdx.input.getX(i)),y=a.y(Gdx.input.getY(i));
             if(y<a.bottom-115)continue;
-            if(x<a.safeLeft+192)bits|=x<a.safeLeft+86?LEFT:RIGHT;
+            bits|=steeringZone(x,y);
             float r=a.safeRight-x;
             if(r<92)bits|=UP;
             else if(r<177)bits|=DOWN;

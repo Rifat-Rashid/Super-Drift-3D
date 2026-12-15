@@ -81,7 +81,7 @@ final class Menus {
             case COUNTDOWN: case RACING:
                 if(!g.demo){
                     sounds();
-                    small(Action.PAUSE,"PAUSE",a.safeRight-127,a.top+22,74);
+                    if(g.state==RACING)small(Action.PAUSE,"PAUSE",a.safeRight-127,a.top+22,74);
                     small(Action.CAMERA,"CAM",a.safeRight-201,a.top+22,58);
                     small(Action.RESET,"RESET",a.safeRight-275,a.top+22,74);
                 }

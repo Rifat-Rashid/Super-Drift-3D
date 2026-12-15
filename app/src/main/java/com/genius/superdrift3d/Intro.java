@@ -36,7 +36,11 @@ final class Intro {
             "uniform bool textured; void main(){gl_FragColor=textured?texture2D(image,uv):tint;}");
     private boolean loading;
     private int cursor, step = -1;
-    private float distance;
+    private final Bird centre=new Bird();
+    private Bird target;
+    private float distance, desired, yaw, pitch, orbit, rise, pan;
+    private float dragX, dragY, spin, lift;
+    private boolean dragging;
 
     Intro(Art art) {
         this.art = art;
@@ -105,13 +109,19 @@ final class Intro {
             b.z=rng.nextInt(5000)-2500;
             b.turn=b.pitch=b.yaw=b.tilt=0;
         }
-        distance=3000;
-        eye.set(0,50,-1050);
+        distance=3000; desired=1000; rise=1000;
+        yaw=pitch=orbit=pan=spin=lift=0;
+        dragging=false;
+        target=birds[5];
+        if (load) eye.set(0,5,-500);
+        else eye.set(0,50,-1050);
         aim.setZero();
         velocity.setZero();
     }
 
     private void tick() {
+        // updateMG runs the camera before Engine3D_F10_mtx advances the flock.
+        if(loading) follow();
         int floorY=loading ? 1000 : -250;
         for (int i=0;i<(loading ? 256 : 200);i++) {
             Bird b=birds[i];
@@ -130,16 +140,66 @@ final class Intro {
             }
             b.advance(loading ? 50 : 36);
         }
-        if (!loading) return;
-        Bird t=birds[5];
-        distance+=(1000-distance)*.05f;
-        aim.set(t.x,t.y,t.z);
-        float dx=eye.x-t.x, dy=eye.y-t.y, dz=eye.z-t.z;
+    }
+
+    // HoverCam.hover01, switchTarget and the loading screen's mouse orbit.
+    private void follow() {
+        boolean pressed=Gdx.input.isTouched();
+        float x=art.x(Gdx.input.getX()),y=art.y(Gdx.input.getY());
+        float dx=eye.x-target.x,dy=eye.y-target.y,dz=eye.z-target.z;
+        if (pressed && !dragging) {
+            dragX=x; dragY=y;
+            orbit=(float)atan2(dz,dx);
+            desired=target==centre?650:500;
+            spin=lift=0;
+        } else if (!pressed && dragging) {
+            spin=(dragX-x)*.003f;
+            lift=(y-dragY)*5;
+        }
+        dragging=pressed;
+        boolean manual=pressed || abs(spin)>=.01f || abs(lift)>=.01f;
+        if (!manual && rng.nextFloat()>.997f) {
+            target=birds[rng.nextInt(birds.length)];
+            desired=600+rng.nextInt(600);
+            rise=pan=0;
+            if (rng.nextFloat()>.75f) {
+                target=centre;
+                desired=6000;
+                pan=rng.nextBoolean()?.05f:-.05f;
+                rise=(rng.nextFloat()>.75f?3000:750)+rng.nextFloat()*750;
+            }
+            dx=eye.x-target.x; dy=eye.y-target.y; dz=eye.z-target.z;
+        }
+        distance+=(desired-distance)*.05f;
         float h=max(.001f,(float)sqrt(dx*dx+dz*dz));
-        velocity.add((dx*distance/h-dx)/30,
-                (dy*distance/(float)sqrt(h*h+dy*dy)+1000-dy)/30,
-                (dz*distance/h-dz)/30).scl(.75f);
-        eye.add(velocity);
+        float turn=(float)atan2(-dx,-dz)-yaw;
+        float tilt=(float)atan2(-dy,h);
+        if (manual) {
+            if (pressed) {
+                orbit+=(dragX-x)*.003f;
+                rise+=(y-dragY)*(target==centre?45:15);
+                dragX+=(x-dragX)*.3f; dragY=y;
+            } else {
+                spin*=.97f; lift*=.93f;
+                orbit+=spin; rise+=lift;
+            }
+            rise=max(target==centre?1200:-250,rise);
+            yaw+=turn;
+            pitch+=(tilt-pitch)*.1f;
+            velocity.y=(velocity.y+(rise-dy)/30)*.75f;
+            eye.add(((float)cos(orbit)*distance-dx)*.3f,velocity.y,
+                    ((float)sin(orbit)*distance-dz)*.3f);
+        } else {
+            yaw+=max(-.06f,min(.06f,.3f*(float)atan2(sin(turn),cos(turn))));
+            pitch+=max(-.03f,min(.03f,(tilt+(float)toRadians(12)-pitch)*.1f));
+            float angle=(float)atan2(dz,dx)+pan;
+            velocity.add(((float)cos(angle)*distance-dx)/30,
+                    (dy*distance/(float)sqrt(h*h+dy*dy)+rise-dy)/30,
+                    ((float)sin(angle)*distance-dz)/30).scl(.75f);
+            eye.add(velocity);
+        }
+        float cp=(float)cos(pitch);
+        aim.set(eye).add((float)sin(yaw)*cp,(float)sin(pitch),(float)cos(yaw)*cp);
     }
 
     private void point(float x,float y,float z,float packed,float u,float v) {
@@ -176,28 +236,46 @@ final class Intro {
         flush(GL20.GL_LINES,false);
     }
 
-    private static float light(float[] v,int a,int b,int c,int color,boolean flock,
+    // Utils.getLightArray draws a reversed three-stop gradient. Adjust the
+    // endpoints with Colour.adjustBrightness2's integer channel truncation.
+    private static final float[][] LIGHTS={
+        ramp(WHITE,90,81),ramp(GOLD,90,81),ramp(WHITE,85,65),ramp(GOLD,85,65)
+    };
+    static float[] ramp(int color,int bright,int dark) {
+        float[] result=new float[256];
+        for(int i=0;i<256;i++) {
+            int rgb=0;
+            for(int shift=0;shift<=16;shift+=8) {
+                int mid=(color>>shift)&255;
+                int lo=mid*(100-dark)/100, hi=mid+(255-mid)*bright/100;
+                int channel=i<223 ? lo+round((mid-lo)*i/223f) : mid+round((hi-mid)*(i-223)/32f);
+                rgb|=channel<<shift;
+            }
+            result[i]=Color.toFloatBits(rgb>>16,rgb>>8&255,rgb&255,255);
+        }
+        return result;
+    }
+
+    private static float light(float[] v,int a,int b,int c,float[] colors,
                                float lx,float ly,float lz) {
         float u=v[b]-v[a], w=v[b+1]-v[a+1], t=v[b+2]-v[a+2];
         float i=v[c]-v[a], j=v[c+1]-v[a+1], k=v[c+2]-v[a+2];
         float x=w*k-t*j,y=t*i-u*k,z=u*j-w*i;
         float dot=max(0,(x*lx+y*ly+z*lz)/(float)sqrt(max(.0001f,x*x+y*y+z*z)));
-        // LightingMaterial and Utils.getLightArray use a reversed 256-entry brightness ramp.
-        float shade=min(1,dot*255/223);
-        shade=1-(flock?.65f:.81f)*(1-shade);
-        float shine=max(0,min(1,(dot*255-223)/32))*(flock?.85f:.9f);
-        return Color.toFloatBits(shade, color==WHITE?shade:(181*shade+74*shine)/255,
-                color==WHITE?shade:(14*shade+241*shine)/255,1);
+        return colors[min(255,(int)(dot*255))];
     }
 
     private void add(Model m,float x,float y,float z,float yaw,float tilt,int color) {
         m.transform(x,y,z,yaw,tilt);
         float[] v=m.transformed;
-        float lx=-750-x,ly=200-y,lz=-400-z;
+        // Intro conversion bakes the two child pivots into the local geometry.
+        float pivot=m==letters?-100:m==digits?600:0;
+        float lx=-750-x-pivot*(float)cos(yaw),ly=(pivot==0?200:500)-y,lz=-400-z-pivot*(float)sin(yaw);
+        float[] colors=LIGHTS[(m==swarm?2:0)+(color==WHITE?0:1)];
         float r=1f/(float)sqrt(max(.001f,lx*lx+ly*ly+lz*lz));
         for (int i=0;i<m.indices.length;i+=3) {
             float c=loading ? Color.WHITE_FLOAT_BITS :
-                    light(v,m.indices[i],m.indices[i+1],m.indices[i+2],color,m==swarm,lx*r,ly*r,lz*r);
+                    light(v,m.indices[i],m.indices[i+1],m.indices[i+2],colors,lx*r,ly*r,lz*r);
             for (int j=i;j<i+3;j++) {
                 int p=m.indices[j];
                 point(v[p],v[p+1],v[p+2],c,loading?m.uv[j*2]:0,loading?m.uv[j*2+1]:0);
