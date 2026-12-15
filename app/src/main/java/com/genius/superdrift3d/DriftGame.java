@@ -112,7 +112,6 @@ public final class DriftGame extends ApplicationAdapter {
             case HOME:home();break;
             case BACK:back();break;
             case MORE:Gdx.net.openURI("https://www.newgrounds.com/game/drivinggames");break;
-            case NG:Gdx.net.openURI("https://www.newgrounds.com/");break;
             case COAST:select(0);break;
             case CHERRY:select(1);break;
             case NEON:select(2);break;
@@ -135,7 +134,7 @@ public final class DriftGame extends ApplicationAdapter {
     private void click(Action action){
         if(action==null || pending!=null)return;
         switch(action){
-            case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:case NG:case MORE:case PREV:case NEXT:
+            case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:case MORE:case PREV:case NEXT:
             case BACK:case RESUME:act(action);break;
             default:
                 if(action==Action.FERRARI && !records.unlocked()){hint=3;return;}

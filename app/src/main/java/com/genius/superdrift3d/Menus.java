@@ -8,10 +8,10 @@ final class Menus {
     enum Action {
         PLAY, ARCADE, TRIAL, SCORES, CONTROLS, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
-        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NG, NEXT, PREV
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV
     }
-    private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","CREDITS","MORE RACING GAMES"};
-    private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.CREDITS,Action.MORE};
+    private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","CREDITS"};
+    private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.CREDITS};
     private static final String[] CAR_IMAGES={"lanevo_button.jpg","fc_button.jpg","skyline_button.jpg","ae86_button.jpg","ferrari_button.jpg"};
     private static final Action[] CAR_ACTIONS={Action.EVO,Action.FC,Action.SKYLINE,Action.AE86,Action.FERRARI};
     private static final String[] DIFFICULTY={"BEGINNER","INTERMEDIATE","BEGINNER","EXPERT","INTERMEDIATE"};
@@ -111,8 +111,8 @@ final class Menus {
         switch(g.state){
             case MAIN:
                 a.pic("logo01.png",375,50);
-                for(int i=0;i<6;i++)button(MAIN_ACTIONS[i],NAMES[i],375,130+i*40,i==5?420:360);
-                a.pic("rumblesushi3D2s.png",642,405);break;
+                for(int i=0;i<MAIN_ACTIONS.length;i++)button(MAIN_ACTIONS[i],NAMES[i],375,130+i*40,360);
+                break;
             case COURSES:
                 tile(Action.CHERRY,"cm_button.jpg",225,110,"BEGINNER");
                 tile(Action.COAST,"cc_button.jpg",525,110,"INTERMEDIATE");
@@ -152,8 +152,6 @@ final class Menus {
             small(Action.MORE,"MORE GAMES",644,405,200);
             small(Action.BACK,"BACK",142,405,96);
         }else if(g.state!=MAIN)button(Action.BACK,"BACK",375,400,104);
-        a.pic("ng.png",37.5f,384.5f);
-        hit(Action.NG,37,384,75,75);
         sounds();
     }
     private void drift(float x,Action act,String name,String[] lines){
