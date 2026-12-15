@@ -36,6 +36,72 @@ public class RaceTest {
         race.start();
     }
 
+    @Test public void framePacerLimitsFasterDisplaysAndDropsMissedFrames() {
+        for(int display:new int[]{90,120,144,165}) {
+            for(int fps:new int[]{60,120}) {
+                FramePacer pace=new FramePacer();
+                int count=0;
+                for(int i=0;i<display*5;i++)
+                    if(pace.due(i*1_000_000_000L/display,fps)) count++;
+                assertEquals(5*Math.min(display,fps),count);
+                assertTrue(pace.due(8_000_000_000L,fps));
+                assertFalse(pace.due(8_000_000_001L,fps));
+                pace.reset();
+                assertTrue(pace.due(8_000_000_002L,fps));
+            }
+        }
+    }
+
+    @Test public void smoothPlaybackAdvancesBetweenTicksWithoutAffectingTheRace() {
+        Race r=race(1,"FC",true,false);
+        r.attract();
+        Race.Pose pose=new Race.Pose();
+        ChaseCamera camera=new ChaseCamera();
+        float z=0,eyeZ=0;
+        int intermediate=0;
+        for(int i=0;i<240;i++) {
+            int ticks=r.frameTicks(1f/120);
+            for(int n=0;n<ticks;n++)press(r,0);
+            float original=r.player.z;
+            pose.sample(r.player,r.fraction());
+            camera.update(r,pose,0,1f/120,2f,true);
+            if(i>30 && ticks==0) {
+                assertNotEquals(z,pose.z,.001);
+                assertNotEquals(eyeZ,camera.eye.z,.001);
+                intermediate++;
+            }
+            z=pose.z;
+            eyeZ=camera.eye.z;
+            assertEquals(original,r.player.z,0f);
+        }
+        assertTrue(intermediate>30);
+        assertEquals(2000,r.replayMs);
+        r.replay();
+        pose.sample(r.player,.5f);
+        assertEquals(r.player.z,pose.z,0f);
+    }
+
+    @Test public void samplingWrapsAnglesAndSnapsToResetPositions() {
+        Race r=race(0,"Skyline",true,false);
+        Race.Pose p=new Race.Pose();
+        r.player.previous.yaw=3.1f;
+        r.player.yaw=-3.1f;
+        r.player.previous.wheelTurn=6.2f;
+        r.player.wheelTurn=.1f;
+        p.sample(r.player,.5f);
+        assertEquals(Math.PI,p.yaw,.001);
+        assertEquals(2*Math.PI,p.wheelTurn,.01);
+        r.start();
+        for(int i=0;i<320;i++)press(r,1);
+        r.resetVehicle();
+        p.sample(r.player,0);
+        assertEquals(r.player.x,p.x,0f);
+        assertEquals(r.player.z,p.z,0f);
+        r.restart();
+        p.sample(r.player,.5f);
+        assertEquals(r.player.wheelTurn,p.wheelTurn,0f);
+    }
+
     @Test public void recordedDeveloperRunAndLiveCpuAgreeOnOpeningDescent() {
         Race demo=race(1,"FC",true,false);
         demo.attract();

@@ -25,6 +25,8 @@ Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The l
 
 Use Cam to cycle through the three views. Reset returns the car to the course. Pause offers Resume, Restart and Main Menu. The Controls screen includes the recorded developer replay.
 
+Open **Options** on the main menu to choose **60 FPS** (default) or **120 FPS**. The choice is saved immediately. The 120 FPS mode smooths car and camera motion between physics updates. Both modes run the simulation at 100 Hz. Actual frame rate depends on the display, Android settings and available performance.
+
 A keyboard also works. Use the arrows or WASD, Shift for easy drift, C for camera, Space for reset, P to pause and 1 to restart.
 
 ## Checks

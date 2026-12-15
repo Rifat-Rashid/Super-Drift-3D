@@ -22,7 +22,10 @@ final class ChaseCamera {
     void reset(){ lastMode=-1;dist=3000;clock=0; }
 
     void update(Race race, int mode, float dt, float aspect) {
-        Race.Car car = race.player;
+        update(race,race.player,mode,dt,aspect,false);
+    }
+
+    void update(Race race, Race.Pose car, int mode, float dt, float aspect, boolean smooth) {
         target.set(car.x, car.y, car.z);
         float cp = (float)cos(car.pitch);
         forward.set((float)sin(car.yaw)*cp,(float)sin(car.pitch),(float)cos(car.yaw)*cp);
@@ -35,9 +38,10 @@ final class ChaseCamera {
             lastMode = mode;
         }
         clock += dt * 60;
-        while (clock >= 1) {
-            clock -= 1;
-            if (mode == 0) hover(race);
+        while (clock >= 1 || (smooth && clock>0)) {
+            float step=min(1,clock);
+            clock-=step;
+            if (mode == 0) hover(race,car.pitch,step);
         }
         if (mode == 1) {
             eye.set(target).add(0,100,0);
@@ -74,17 +78,23 @@ final class ChaseCamera {
         projection.mul(view);
     }
 
-    private void hover(Race race) {
-        dist += (1000-dist)*.05f;
+    // Convert a 60 Hz follow gain into its equivalent over a fractional frame.
+    private static float gain(float amount,float step) {
+        return step==1?amount:1-(float)pow(1-amount,step);
+    }
+    private void hover(Race race,float carPitch,float step) {
+        dist += (1000-dist)*gain(.05f,step);
         float dx = target.x-eye.x, dy = target.y-eye.y, dz = target.z-eye.z;
         float horizontal = max(.01f,(float)sqrt(dx*dx+dz*dz));
-        float aim = (float)atan2(dy,horizontal) + (race.attractMode ? 0 : race.player.pitch*.5f);
-        yaw += max(-.12f,min(.12f,.3f*angle((float)atan2(dx,dz)-yaw)));
-        pitch += (aim-pitch)*.1f;
-        float vx = (dx-dx*dist/horizontal)*.97f;
-        float vz = (dz-dz*dist/horizontal)*.97f;
-        float vy = (dy-dy*dist/(float)sqrt(dy*dy+horizontal*horizontal)+45)*.485f;
-        float k = min(1,900/(float)sqrt(vx*vx+vy*vy+vz*vz));
+        float aim = (float)atan2(dy,horizontal) + (race.attractMode ? 0 : carPitch*.5f);
+        float limit=.12f*step;
+        yaw += max(-limit,min(limit,gain(.3f,step)*angle((float)atan2(dx,dz)-yaw)));
+        pitch += (aim-pitch)*gain(.1f,step);
+        float follow=gain(.97f,step);
+        float vx = (dx-dx*dist/horizontal)*follow;
+        float vz = (dz-dz*dist/horizontal)*follow;
+        float vy = (dy-dy*dist/(float)sqrt(dy*dy+horizontal*horizontal)+45)*gain(.485f,step);
+        float k = min(1,900*step/(float)sqrt(vx*vx+vy*vy+vz*vz));
         from[0]=eye.x; from[1]=eye.y; from[2]=eye.z;
         to[0]=eye.x+vx*k; to[1]=eye.y+vy*k; to[2]=eye.z+vz*k;
         race.moveCamera(from,to,100);

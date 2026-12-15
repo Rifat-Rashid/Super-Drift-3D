@@ -6,12 +6,12 @@ import static com.genius.superdrift3d.Records.*;
 
 final class Menus {
     enum Action {
-        PLAY, ARCADE, TRIAL, SCORES, CONTROLS, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
+        PLAY, ARCADE, TRIAL, SCORES, CONTROLS, OPTIONS, FPS60, FPS120, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
         DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV
     }
-    private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","CREDITS"};
-    private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.CREDITS};
+    private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","OPTIONS","CREDITS"};
+    private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.OPTIONS,Action.CREDITS};
     private static final String[] CAR_IMAGES={"lanevo_button.jpg","fc_button.jpg","skyline_button.jpg","ae86_button.jpg","ferrari_button.jpg"};
     private static final Action[] CAR_ACTIONS={Action.EVO,Action.FC,Action.SKYLINE,Action.AE86,Action.FERRARI};
     private static final String[] DIFFICULTY={"BEGINNER","INTERMEDIATE","BEGINNER","EXPERT","INTERMEDIATE"};
@@ -113,6 +113,15 @@ final class Menus {
                 a.pic("logo01.png",375,50);
                 for(int i=0;i<MAIN_ACTIONS.length;i++)button(MAIN_ACTIONS[i],NAMES[i],375,130+i*40,360);
                 break;
+            case OPTIONS:
+                a.pic("logo01.png",375,50);
+                a.box(375,226,458,218,BLACK,.91f);
+                a.txt("OPTIONS",375,148,4,26);
+                a.txt("FRAME RATE",375,185,0,16);
+                rateButton(Action.FPS60,275,"60 FPS",g.fps==60);
+                rateButton(Action.FPS120,475,"120 FPS",g.fps==120);
+                a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,290,0,15);
+                break;
             case COURSES:
                 tile(Action.CHERRY,"cm_button.jpg",225,110,"BEGINNER");
                 tile(Action.COAST,"cc_button.jpg",525,110,"INTERMEDIATE");
@@ -153,6 +162,11 @@ final class Menus {
             small(Action.BACK,"BACK",142,405,96);
         }else if(g.state!=MAIN)button(Action.BACK,"BACK",375,400,104);
         sounds();
+    }
+    private void rateButton(Action action,float x,String text,boolean selected){
+        a.box(x,236,178,50,selected?ICE:WHITE,selected?1:.16f);
+        a.text(text,x,236,4,22,selected?BLACK:WHITE,true);
+        highlight(action,x,236,178,50);
     }
     private void drift(float x,Action act,String name,String[] lines){
         a.box(x,244,360,200,BLACK,.65f);
