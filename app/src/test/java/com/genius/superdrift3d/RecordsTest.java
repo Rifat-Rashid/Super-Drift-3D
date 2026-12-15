@@ -41,6 +41,16 @@ public class RecordsTest {
         return new Records(prefs);
     }
 
+    @Test public void frameRateDefaultsTo60AndSurvivesRelaunch() throws IOException {
+        assertEquals(60,open().fps());
+        open().setFps(120);
+        assertEquals(120,open().fps());
+        open().setFps(60);
+        assertEquals(60,open().fps());
+        open().setFps(0);
+        assertEquals(60,open().fps());
+    }
+
     @Test public void ferrariRequiresNeonArcadeVictoryAndStaysUnlocked() throws IOException {
         Records records=open();
         assertFalse(records.unlocked());

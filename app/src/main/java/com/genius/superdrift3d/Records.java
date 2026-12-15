@@ -9,6 +9,11 @@ final class Records {
     private static final int[][] LIMITS={{140,130},{80,72,70},{115,110}};
     private final Preferences prefs;
     Records(Preferences prefs){this.prefs=prefs;}
+    int fps(){return prefs.getInteger("target_fps",60)==120?120:60;}
+    void setFps(int fps){
+        prefs.putInteger("target_fps",fps==120?120:60);
+        prefs.flush();
+    }
     boolean unlocked(){return prefs.getBoolean("ferrari_unlocked",false);}
     int medals(int track){return prefs.getInteger("medals"+track,0);}
     int time(int track,int index){return prefs.getInteger("time"+track+"."+index,0);}

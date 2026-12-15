@@ -195,13 +195,14 @@ final class Scene {
     }
 
     private final class Vehicle {
-        final Race.Car car;
+        final Race.Car simulation;
+        final Race.Pose car=new Race.Pose();
         final CourseMesh[] parts;
         final Mesh[] shapes;
         final Texture skin;
         float w, h, d;
         Vehicle(Race.Car car) {
-            this.car = car;
+            simulation = car;
             parts = CourseMesh.load(car.name);
             shapes = new Mesh[parts.length];
             skin = image(parts[0].materials[0]);
@@ -269,11 +270,17 @@ final class Scene {
     }
 
     void draw(int mode,float deltaSeconds) {
+        draw(mode,deltaSeconds,false);
+    }
+    void draw(int mode,float deltaSeconds,boolean smooth) {
         float dt=max(0,min(deltaSeconds,.05f));
         time+=dt;
-        frame=(int)(time*100);
+        frame=smooth?time*100:(int)(time*100);
+        float t=smooth?race.fraction():1;
+        player.car.sample(player.simulation,t);
+        if (cpu!=null) cpu.car.sample(cpu.simulation,t);
         float aspect=Gdx.graphics.getWidth()/(float)Gdx.graphics.getHeight();
-        camera.update(race,mode,dt,aspect);
+        camera.update(race,player.car,mode,dt,aspect,smooth);
         GL20 gl=Gdx.gl;
         gl.glDepthMask(true);
         gl.glClear(GL_DEPTH_BUFFER_BIT);
@@ -325,7 +332,7 @@ final class Scene {
     void resetCamera(){camera.reset();}
 
     float cameraDistance() {
-        Race.Car c=race.player;
+        Race.Pose c=player.car;
         return camera.eye.dst(c.x,c.y,c.z);
     }
 
@@ -383,11 +390,12 @@ final class Scene {
     }
 
     private void emit(Vehicle vehicle) {
-        Race.Car c=vehicle.car;
+        Race.Car c=vehicle.simulation;
         if (!c.drift && c.skid==0 && c.boost<=30) return;
         boolean extra=c.mph>75;
-        pose.setToTranslation(c.x,c.y,c.z).rotateRad(Vector3.Y,c.yaw)
-                .rotateRad(Vector3.X,-c.pitch).rotateRad(Vector3.Z,-c.roll);
+        Race.Pose p0=vehicle.car;
+        pose.setToTranslation(p0.x,p0.y,p0.z).rotateRad(Vector3.Y,p0.yaw)
+                .rotateRad(Vector3.X,-p0.pitch).rotateRad(Vector3.Z,-p0.roll);
         for (int i=0;i<(extra?4:2);i++) {
             Particle p=smoke[nextSmoke];
             nextSmoke=(nextSmoke+1)%smoke.length;

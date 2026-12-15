@@ -96,6 +96,7 @@ final class Race {
         }
         return min(due,15);
     }
+    float fraction() { return (float)max(0,pendingTicks); }
     void resetVehicle() {
         if (started && !finished && !replaying) player.resetNearest();
     }
@@ -114,14 +115,21 @@ final class Race {
         playback=replayMs=0;
         player.tape.play(player,0);
         if (cpu!=null) cpu.tape.play(cpu,0);
+        syncPoses();
+    }
+    private void syncPoses() {
+        player.previous.set(player);
+        if (cpu!=null) cpu.previous.set(cpu);
     }
     void tick(boolean up,boolean down,boolean left,boolean right,boolean shift) {
+        syncPoses();
         checkpoint=crash=greatDrift=amazingDrift=donuts=false;
         if (replaying) {
             if (++playback>=player.tape.size*5) playback=0;
             replayMs=playback*10;
             player.tape.play(player,playback);
             if (cpu!=null) cpu.tape.play(cpu,playback);
+            if (playback==0) syncPoses();
             return;
         }
         if (started && !finished) {
@@ -153,10 +161,37 @@ final class Race {
     }
 
     private static final double[] RATIOS={0,3.587,2.022,1.384,1,0.861};
-    final class Car {
+    /** The renderer samples the last two fixed steps without changing the simulation. */
+    static class Pose {
+        float x,y,z,yaw,pitch,roll,steer,wheelTurn;
+        void set(Pose p) {
+            x=p.x; y=p.y; z=p.z;
+            yaw=p.yaw; pitch=p.pitch; roll=p.roll; steer=p.steer; wheelTurn=p.wheelTurn;
+        }
+        private static float turn(float a,float b,float t) {
+            float delta=b-a;
+            if (delta>PI) delta-=2*PI;
+            if (delta<-PI) delta+=2*PI;
+            return a+t*delta;
+        }
+        void sample(Car c,float t) {
+            if (t>=1) { set(c); return; }
+            Pose p=c.previous;
+            x=p.x+(c.x-p.x)*t;
+            y=p.y+(c.y-p.y)*t;
+            z=p.z+(c.z-p.z)*t;
+            yaw=turn(p.yaw,c.yaw,t);
+            pitch=turn(p.pitch,c.pitch,t);
+            roll=turn(p.roll,c.roll,t);
+            steer=p.steer+(c.steer-p.steer)*t;
+            wheelTurn=turn(p.wheelTurn,c.wheelTurn,t);
+        }
+    }
+    final class Car extends Pose {
+        final Pose previous=new Pose();
         final String name;
         final boolean robot;
-        float x,y,z,yaw,pitch,roll,steer,mph,rpm,wheelTurn;
+        float mph,rpm;
         int gear,boost,skid;
         boolean drift,finished,braking;
         boolean up,down,left,right;
@@ -229,6 +264,7 @@ final class Race {
             if (stop) driveForce=acceleration=velocity=forwardForce=engineSpeed=rotation=0;
             reversing=false; forward=true; gear=0;
             orient();
+            previous.set(this);
         }
 
         private void orient() {

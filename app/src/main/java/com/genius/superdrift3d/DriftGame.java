@@ -11,7 +11,7 @@ import static com.genius.superdrift3d.Hud.*;
 
 /** Native state transitions corresponding to RS_3D_19_sd3d_newgrounds and SuperDriftMenu. */
 public final class DriftGame extends ApplicationAdapter {
-    enum State { INTRO, SPONSOR, MAIN, SCORES, HELP, CREDITS, COURSES, CARS, MODES,
+    enum State { INTRO, SPONSOR, MAIN, SCORES, HELP, OPTIONS, CREDITS, COURSES, CARS, MODES,
                  LOADING, COUNTDOWN, RACING, PAUSED, RESULT, REPLAY }
     private static final String[] SONG={"rainbow","sugar","pleasures"};
     State state=INTRO;
@@ -26,6 +26,7 @@ public final class DriftGame extends ApplicationAdapter {
     private State beforePause;
     private String car="FC";
     int track=1;
+    int fps;
     private int camera, countdown;
     boolean arcade=true,expert,demo;
     float elapsed,time,hint,pulse;
@@ -35,11 +36,16 @@ public final class DriftGame extends ApplicationAdapter {
     @Override public void create(){
         art=new Art();ui=new Menus(this);hud=new Hud(art);
         records=new Records(Gdx.app.getPreferences("SuperDrift"));
+        applyFps();
         intro=new Intro(art);audio=new Audio();
         Gdx.input.setInputProcessor(new Controls());
         resetClock=true;
     }
     @Override public void resize(int w,int h){if(w>0 && h>0)art.resize();}
+    private void applyFps(){
+        fps=records.fps();
+        ((MainActivity)Gdx.app).requestFps(fps);
+    }
     private void change(State target){
         state=target;elapsed=0;pending=null;ui.clear();
         Gdx.app.log("SuperDrift","Entered "+target);
@@ -105,6 +111,11 @@ public final class DriftGame extends ApplicationAdapter {
             case PLAY:if(state==INTRO)change(SPONSOR);else{home();audio.play("coin");}break;
             case ARCADE: case TRIAL:arcade=action==Action.ARCADE;change(COURSES);break;
             case CONTROLS:change(HELP);break;
+            case OPTIONS:change(OPTIONS);break;
+            case FPS60:case FPS120:
+                records.setFps(action==Action.FPS120?120:60);
+                applyFps();
+                break;
             case CREDITS:change(CREDITS);break;
             case PREV:ui.page--;break;
             case NEXT:ui.page++;break;
@@ -134,6 +145,7 @@ public final class DriftGame extends ApplicationAdapter {
     private void click(Action action){
         if(action==null || pending!=null)return;
         switch(action){
+            case FPS60:case FPS120:
             case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:case MORE:case PREV:case NEXT:
             case BACK:case RESUME:act(action);break;
             default:
@@ -219,7 +231,7 @@ public final class DriftGame extends ApplicationAdapter {
                 int ticks=resetClock?0:race.frameTicks(interval);
                 for(int i=0;i<ticks;i++)simulate(held);
             }
-            scene.draw(camera,state==PAUSED?0:dt);
+            scene.draw(camera,state==PAUSED?0:dt,fps==120);
             if(state!=PAUSED)audio.drive(race,scene.cameraDistance());
         }
         art.begin();
