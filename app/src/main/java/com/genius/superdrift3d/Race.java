@@ -213,11 +213,12 @@ final class Race {
         boolean frontSkid,rearSkid;
         boolean drift,finished,braking;
         boolean up,down,left,right;
-        int gate,progress,index,stuck,completed;
+        int gate,progress,index,stuck,completed,resetCount;
         private int flipped,collision;
         private final double width,height,depth,axle,wheelbase,diagonal,torque,driftForce;
         private double aheadDistance,velocity,forwardForce,driveForce,acceleration,engineSpeed,rotation;
         private double steerAngle,steering,driftAngle,throttle;
+        private float wheelTilt;
         private boolean reversing,forward,wall,roadContact,countering,great,amazing,spinning;
         private int gripCount,driftCount,holdL,holdR,tapL,tapR,wallCount;
         private int splineIndex;
@@ -249,6 +250,7 @@ final class Race {
 
         private void restart() {
             tape.size=completed=cpuLaps=gate=progress=flipped=collision=boost=skid=0;
+            tape.cuts.clear();
             gripCount=driftCount=holdL=holdR=tapL=tapR=wallCount=0;
             steering=steerAngle=driftAngle=throttle=0;
             steer=mph=rpm=wheelTurn=0;
@@ -267,6 +269,15 @@ final class Race {
             // resetVehicle keeps momentum in AS3, only restart resets velocity.
             // Discard runaway downward velocity after falling entirely off the mesh.
             place(closest,0,velocity>240);
+            double lift=0;
+            for (Wheel w:wheels) lift=max(lift,road.resetLift(w));
+            if (lift>0) {
+                for (Wheel w:wheels) w.y+=lift;
+                orient();
+                snapshot();
+            }
+            if (tape.size>0) tape.cuts.set(tape.size);
+            resetCount++;
         }
 
         private void place(int i,int advance,boolean stop) {
@@ -310,7 +321,12 @@ final class Race {
             x=(float)center.x; y=(float)center.y; z=(float)center.z;
             yaw=(float)atan2(frontAxis.x,frontAxis.z);
             pitch=(float)atan2(frontAxis.y,hypot(frontAxis.x,frontAxis.z));
-            roll=(float)atan2(a.y-b.y,hypot(a.x-b.x,a.z-b.z));
+            // The suspension uses the front axle's slope, which folds at 90 degrees.
+            // The body rotates through a full turn about the forward axis. Project
+            // the wheel plane normal onto the unbanked right and up axes.
+            wheelTilt=(float)atan2(a.y-b.y,hypot(a.x-b.x,a.z-b.z));
+            roll=(float)atan2(upAxis.x*frontAxis.z-upAxis.z*frontAxis.x,
+                    upAxis.y-frontAxis.y*upAxis.dot(frontAxis));
         }
 
         private double angleTo(V direction) {
@@ -488,9 +504,9 @@ final class Race {
                     }
                 }
             }
-            if (abs(roll)>.2) {
+            if (abs(wheelTilt)>.2) {
                 for (int i=0;i<4;i++)
-                    wheels[i].vel.y+=((i&1)==0)==(roll>0) ? -1.43 : count==0 ? 1.43 : 0;
+                    wheels[i].vel.y+=((i&1)==0)==(wheelTilt>0) ? -1.43 : count==0 ? 1.43 : 0;
             }
         }
 
@@ -664,6 +680,7 @@ final class Race {
     private static final class Tape {
         static final int FIELDS=18;
         int[] data=new int[2048*FIELDS];
+        final java.util.BitSet cuts=new java.util.BitSet();
         int size;
         void record(Car car) {
             int p=size++*FIELDS;
@@ -682,6 +699,7 @@ final class Race {
         }
 
         void read(DataInputStream in) throws IOException {
+            cuts.clear();
             size=in.readUnsignedShort();
             if (size*FIELDS>data.length) data=new int[size*FIELDS];
             for (int k=0;k<FIELDS;k++) {
@@ -703,7 +721,8 @@ final class Race {
         void play(Car car,int frame) {
             if (size==0) return;
             int i=min(frame/5,size-1),p=i*FIELDS,q=min(i+1,size-1)*FIELDS;
-            double t=frame%5*.2;
+            // Never blend wheel positions through the terrain across a reset.
+            double t=cuts.get(i+1) ? 0 : frame%5*.2;
             for (Wheel w:car.wheels) {
                 w.set(data[p]+(data[q]-data[p])*t,
                         data[p+1]+(data[q+1]-data[p+1])*t,
@@ -722,6 +741,10 @@ final class Race {
             car.boost=0;
             car.drift=car.skid>0;
             car.orient();
+            if (frame==i*5 && cuts.get(i)) {
+                car.snapshot();
+                car.resetCount++;
+            }
         }
     }
 }

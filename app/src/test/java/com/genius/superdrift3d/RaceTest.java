@@ -220,6 +220,48 @@ public class RaceTest {
         assertEquals(.09f,Audio.fadedGain(.75f,1.10f),.0001f);
     }
 
+    @Test public void uphillResetsClearTheRoadAtAllFourWheels() {
+        for (int track:new int[]{0,2}) {
+            Race r=race(track,"HachiRoku",false,false);
+            float[] spline=CourseMesh.read(asset("mesh/T"+(track+1)+"Spline.bin"))[0].xyz;
+            r.start();
+            for (int i:track==0 ? new int[]{73,74,75,76,240} : new int[]{19,63,92}) {
+                r.player.wheel(0).set(spline[3*i],spline[3*i+1],spline[3*i+2]);
+                r.resetVehicle();
+                assertEquals(i,r.player.index);
+                for (int j=0;j<4;j++) {
+                    Road.Wheel w=r.player.wheel(j);
+                    float[] at={(float)w.x,(float)w.y,(float)w.z};
+                    float[] below={at[0],at[1]-1000,at[2]};
+                    r.moveCamera(at,below,1);
+                    assertTrue(below[1]>at[1]-1000);
+                    assertTrue("wheel "+j+" at "+i,w.y-below[1]>=50);
+                }
+            }
+        }
+    }
+
+    @Test public void replayDoesNotInterpolateAcrossRespawns() {
+        Race r=race(1,"HachiRoku",false,false);
+        countdown(r,0);
+        for (int t=0;t<6;t++) press(r,0);
+        float y=r.player.y;
+        r.resetVehicle();
+        for (int t=0;t<5;t++) press(r,0);
+        float landed=r.player.y;
+        assertTrue(landed>y+100);
+        r.replay();
+        for (int i=0;i<4;i++) {
+            press(r,0);
+            assertEquals(y,r.player.y,2);
+        }
+        press(r,0);
+        Race.Pose pose=new Race.Pose();
+        pose.sample(r.player,.1f);
+        assertEquals(landed,pose.y,2);
+        assertEquals(50,r.replayMs);
+    }
+
     @Test public void replayRestoresRecordedInstrumentsAndKeepsTheFinalTime() {
         Race r=race(1,"Skyline",true,false);
         countdown(r,1);
