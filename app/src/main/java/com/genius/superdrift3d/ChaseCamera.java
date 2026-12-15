@@ -61,8 +61,6 @@ final class ChaseCamera {
         lastMode=mode;
         if (mode == 1) {
             eye.set(target).add(0,100,0);
-            yaw = car.yaw;
-            pitch = car.pitch;
         } else if (mode == 2) {
             // Hover.fixedChase2 lifts only world Y, by target.yAxis.y * 250.
             eye.set(target).mulAdd(forward,-1000).add(0,250*cp*abs((float)cos(car.roll)),0);
@@ -79,9 +77,12 @@ final class ChaseCamera {
                 skyYaw+=angle(yaw-oldYaw);
                 skyPitch+=pitch-oldPitch;
             } else if (mode == 1) {
-                // Inside uses the car matrix for geometry, but smooths the sky.
-                skyYaw+=angle(yaw-skyYaw)*gain(.3f,step);
-                skyPitch+=(pitch+tilt+.5f-skyPitch)*gain(.1f,step);
+                // Camera3D.inside adds the change in camera angles to the
+                // panorama. Its existing offset survives a change of view.
+                float turn=angle(car.yaw-yaw)*gain(.3f,step);
+                float rise=(car.pitch+tilt-pitch)*gain(.1f,step);
+                yaw+=turn; pitch+=rise;
+                skyYaw+=turn; skyPitch+=rise;
             } else {
                 float limit=.12f*step;
                 float turn=max(-limit,min(limit,angle(yaw-fixedYaw)*gain(.5f,step)));
@@ -101,9 +102,13 @@ final class ChaseCamera {
             yaw+=correction; skyYaw+=correction;
             pitch+=rise; skyPitch+=rise;
         }
-        cp = (float)cos(pitch);
-        forward.set((float)sin(yaw)*cp, (float)sin(pitch), (float)cos(yaw)*cp);
-        right.set((float)cos(yaw),0,(float)-sin(yaw));
+        // The inside view uses the car's axes immediately, even while the sky eases.
+        float viewYaw=mode==1 ? car.yaw : yaw;
+        if (mode!=1) {
+            cp = (float)cos(pitch);
+            forward.set((float)sin(yaw)*cp, (float)sin(pitch), (float)cos(yaw)*cp);
+        }
+        right.set((float)cos(viewYaw),0,(float)-sin(viewYaw));
         up.set(forward).crs(right);
         if (mode == 1) {
             right.rotateRad(forward,-car.roll);

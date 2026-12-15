@@ -236,6 +236,42 @@ public class SceneTest {
         assertEquals(3,Scene.smokeFrame(20));
     }
 
+    @Test public void returningInsideKeepsTheNeonSkylineAligned() {
+        for (int hz:new int[]{60,120}) {
+            Race race=new Race(2,"HachiRoku",true,false,this::open,new Random(42));
+            ChaseCamera camera=new ChaseCamera();
+            Race.Pose car=new Race.Pose();
+            float dt=1f/hz;
+            boolean smooth=hz==120;
+            // On the starting straight, cycle through all three cameras as
+            // in the recording. The first fixed chase pans the original sky.
+            int mode=0;
+            for (int frame=-5*hz;frame<3*hz;frame++) {
+                if (frame==0) race.start();
+                if (frame==2*hz) mode=1;
+                if (frame==2*hz+hz/3) mode=2;
+                if (frame==2*hz+2*hz/3) mode=0;
+                for (int n=race.frameTicks(dt);n>0;n--) race.tick(true,false,false,false,true);
+                race.rendered(dt);
+                car.sample(race.player,smooth ? race.fraction() : 1);
+                camera.update(race,car,mode,dt,800f/360,smooth);
+            }
+            float heading=car.yaw,sky=camera.skyYaw;
+            assertTrue(Math.abs(sky-heading)>1);
+            for (int i=0;i<hz/2;i++) {
+                camera.update(race,car,1,dt,800f/360,smooth);
+                assertEquals("second inside view at "+hz+" Hz",sky,camera.skyYaw,.001f);
+            }
+            // The road turns immediately. The sky eases through the same angle.
+            car.yaw+=.25f;
+            camera.update(race,car,1,dt,800f/360,smooth);
+            assertEquals(Math.cos(car.yaw),camera.right.x,.001);
+            assertTrue(camera.skyYaw>sky && camera.skyYaw<sky+.25f);
+            for (int i=1;i<hz/2;i++) camera.update(race,car,1,dt,800f/360,smooth);
+            assertEquals(sky+.25f,camera.skyYaw,.001f);
+        }
+    }
+
     @Test public void bankedChaseAndInsideCameraUseTheVehicleAxes() {
         Race race=new Race(1,"FC",true,false,this::open,new Random(22));
         Race.Car c=race.player;

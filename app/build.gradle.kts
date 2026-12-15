@@ -47,7 +47,7 @@ android {
         applicationId = "com.genius.superdrift3d"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
+        versionCode = 3
         versionName = "1.0"
         buildConfigField("String", "LEADERBOARD_URL", "\"$leaderboardUrl\"")
         ndk { abiFilters += abi }
