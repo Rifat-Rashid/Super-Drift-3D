@@ -5,6 +5,11 @@ plugins {
 }
 
 val gdx = "1.14.2"
+val leaderboardUrl = providers.gradleProperty("leaderboardUrl")
+    .orElse(providers.environmentVariable("LEADERBOARD_URL")).getOrElse("").trim().trimEnd('/')
+require(leaderboardUrl.isEmpty() || leaderboardUrl.matches(Regex("https://[a-zA-Z0-9.-]+"))) {
+    "leaderboardUrl must be an HTTPS origin without a path"
+}
 val abi = providers.gradleProperty("abi").getOrElse("arm64-v8a")
 check(abi in setOf("arm64-v8a", "x86_64"))
 val gdxNatives = configurations.create("gdxNatives")
@@ -35,6 +40,7 @@ androidComponents.onVariants { variant ->
 }
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.genius.superdrift3d"
     compileSdk { version = release(37) }
     defaultConfig {
@@ -43,6 +49,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "LEADERBOARD_URL", "\"$leaderboardUrl\"")
         ndk { abiFilters += abi }
     }
     sourceSets["main"].apply {
@@ -78,6 +85,8 @@ dependencies {
     implementation("com.badlogicgames.gdx:gdx-backend-android:$gdx")
     gdxNatives("com.badlogicgames.gdx:gdx-platform:$gdx:natives-$abi")
     testImplementation(libs.junit)
+    // The device supplies org.json. Android's local JVM stubs cannot parse responses.
+    testImplementation(libs.json)
 }
 
 

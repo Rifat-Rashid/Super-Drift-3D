@@ -125,6 +125,13 @@ final class Art {
     void txt(String s,float x,float y,int face,float size){
         text(s,x,y,face,size,WHITE,true);
     }
+    void field(String s,float x,float y,int face,float size,int color,float maxWidth){
+        Glyphs g=fonts[face];
+        if(g==null)fonts[face]=g=new Glyphs(face);
+        float width=0;
+        for(int i=0;i<s.length();i++)width+=g.advance[s.charAt(i)];
+        text(s,x,y,face,Math.min(size,maxWidth*Glyphs.EM/width),color,false);
+    }
     void text(String s,float x,float y,int face,float size,int color,boolean center){
         Glyphs g=fonts[face];
         if(g==null)fonts[face]=g=new Glyphs(face);
