@@ -8,10 +8,10 @@ import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaPlayer;
 import android.os.SystemClock;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
 
 import java.io.IOException;
@@ -24,7 +24,9 @@ final class Audio {
     private final HashMap<String, Sound> effects = new HashMap<>();
     private final MainActivity activity = (MainActivity) Gdx.app;
     private final Motor player = new Motor(), rival = new Motor();
-    private Music song;
+    // libGDX 1.14.2 keeps disposed AndroidMusic instances in its lifecycle list.
+    // Own the single streaming player here, alongside our focus and pause handling.
+    private MediaPlayer song;
     private int index, plays;
     private float volume = .75f;
     private float fadeStart;
@@ -57,27 +59,42 @@ final class Audio {
 
     private static String path(String name) { return "audio/" + name + ".mp3"; }
 
+    private void releaseSong() {
+        if (song == null) return;
+        song.setOnCompletionListener(null);
+        song.release();
+        song = null;
+    }
+
     void music(String name) {
-        if (song != null) {
-            song.dispose();
-            song = null;
-        }
+        releaseSong();
         if (name == null) return;
         for (int i = 0; i < SONGS.length; i++) if (name.equals(SONGS[i])) index = i;
-        song = Gdx.audio.newMusic(Gdx.files.internal(path(name)));
-        song.setVolume(volume);
+        try (AssetFileDescriptor fd = activity.getAssets().openFd(path(name))) {
+            song = new MediaPlayer();
+            song.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            song.setDataSource(fd);
+            song.prepare();
+        } catch (IOException | RuntimeException ex) {
+            releaseSong();
+            Gdx.app.error("SuperDrift", "Unable to load music " + name, ex);
+            return;
+        }
+        song.setVolume(volume, volume);
         plays = 6; // Flash Sound.play(0, 5) repeats five times after the initial play.
-        song.setOnCompletionListener(finished -> {
+        song.setOnCompletionListener(finished -> activity.postRunnable(() -> {
             if (song == finished && --plays > 0) syncMusic();
-        });
+        }));
         syncMusic();
     }
 
     private void syncMusic() {
         if (song == null) return;
         if (musicOn && plays > 0 && !paused && MainActivity.hasAudioFocus()) {
-            if (!song.isPlaying()) song.play();
-        } else {
+            if (!song.isPlaying()) song.start();
+        } else if (song.isPlaying()) {
             song.pause();
         }
     }
@@ -85,7 +102,7 @@ final class Audio {
     void next() { music(SONGS[(index + 1) % SONGS.length]); }
     void volume(float value) {
         volume = Math.max(0, Math.min(1, value));
-        if (song != null) song.setVolume(volume);
+        if (song != null) song.setVolume(volume, volume);
     }
     void changeVolume(float delta) { volume(volume + delta); }
     void beginFade() { fadeStart=volume; }
@@ -96,7 +113,7 @@ final class Audio {
     boolean fadeComplete(float seconds) {
         if(seconds<.0333f) return false;
         float gain=fadedGain(fadeStart,seconds);
-        if(song!=null) song.setVolume(gain);
+        if(song!=null) song.setVolume(gain, gain);
         return gain<.1f;
     }
     void toggleMusic() { musicOn = !musicOn; syncMusic(); }
@@ -157,7 +174,7 @@ final class Audio {
     void resume() { paused = false; syncMusic(); }
     void dispose() {
         activity.onGameFocus = null;
-        if (song != null) song.dispose();
+        releaseSong();
         for (Sound fx : effects.values()) fx.dispose();
         player.release();
         rival.release();
