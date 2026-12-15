@@ -6,7 +6,7 @@ The three courses, five cars, developer replay and music are included. The game 
 
 ## Build
 
-Use JDK 25, the included Gradle 9.6.0 wrapper, Android SDK platform 37 and Build Tools 36.0.0. Set `ANDROID_HOME` or configure the SDK in Android Studio. The project uses Android Gradle Plugin 9.5.3 and libGDX 1.14.2. The first build needs network access for dependencies.
+Use JDK 25, the included Gradle 9.6.0 wrapper, Android SDK platform `platforms;android-37.0` and Build Tools 36.0.0. Set `ANDROID_HOME` or configure the SDK in Android Studio. The project uses Android Gradle Plugin 9.5.3 and libGDX 1.14.2. The first build needs network access for dependencies.
 
 ```sh
 ./gradlew testDebugUnitTest lintRelease assembleRelease bundleRelease
