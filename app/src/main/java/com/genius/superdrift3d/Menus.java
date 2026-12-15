@@ -91,7 +91,7 @@ final class Menus {
                 button(Action.RESUME,"RESUME",375,100,250);
                 button(Action.HOME,"MAIN MENU",375,140,250);
                 button(Action.RESTART,"RESTART",375,180,250);
-                button(Action.MORE,"MORE GAMES",375,220,250);
+                if(!g.arcade)button(Action.MORE,"MORE GAMES",375,220,250);
                 sounds();return;
             case REPLAY:
                 if(g.demo)a.txt("TAP TO RETURN",375,a.bottom-21,4,22);
@@ -158,8 +158,12 @@ final class Menus {
                 board(375,206);break;
         }
         if(g.state==COURSES || g.state==CARS || g.state==MODES){
-            small(Action.MORE,"MORE GAMES",644,405,200);
-            small(Action.BACK,"BACK",142,405,96);
+            if(g.arcade){
+                small(Action.BACK,"BACK",644,405,200);
+            }else{
+                small(Action.MORE,"MORE GAMES",644,405,200);
+                small(Action.BACK,"BACK",142,405,96);
+            }
         }else if(g.state!=MAIN)button(Action.BACK,"BACK",375,400,104);
         sounds();
     }
@@ -210,7 +214,8 @@ final class Menus {
         }
         board(219,210);
         // Keep the result commands above the tachometer on a 750 x 422 screen.
-        a.box(586,151,300,200,0,.75f);
+        float panelHeight=g.arcade ? 168 : 200;
+        a.box(586,51+panelHeight/2,300,panelHeight,0,.75f);
         boolean champion=g.track==2 && g.arcade;
         if(champion)a.pic("winner.png",586,73,288,24,1);
         else a.pic("win.png",586,73);
@@ -218,7 +223,7 @@ final class Menus {
         button(Action.REPLAY,"VIEW REPLAY",586,135,255);
         button(Action.HOME,"MAIN MENU",586,167,255);
         button(Action.RESTART,"RESTART",586,199,255);
-        button(Action.MORE,"MORE GAMES",586,231,255);
+        if(!g.arcade)button(Action.MORE,"MORE GAMES",586,231,255);
         if(champion){
             a.box(219,393,434,31,0,.9f);
             a.txt((int)g.elapsed%2==0?"CONGRATULATIONS YOU ARE THE CHAMPION!":"FERRARI TESTAROSSA NOW UNLOCKED!",219,393,0,16);
