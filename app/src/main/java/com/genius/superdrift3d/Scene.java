@@ -6,6 +6,8 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntIntMap;
+import com.badlogic.gdx.utils.ShortArray;
 import java.util.*;
 import static java.lang.Math.*;
 import static com.badlogic.gdx.graphics.GL20.*;
@@ -14,7 +16,7 @@ import static com.badlogic.gdx.graphics.GL20.*;
  * become compact indexed records at build time, and static surfaces sharing a
  * bitmap become one GL batch at course load. */
 final class Scene {
-    private static final String[][] LEVELS = {
+    static final String[][] LEVELS = {
         {"T1Mountains","T1Wall","T1Beach","T1Overpasses","T1Tunnels","T1City","T1Palms",
          "T1Cafes","T1Billboards","T1Checkpoint1","T1Checkpoint2","T1Checkpoint3","T1Checkpoint4",
          "T1Goal","SD3Dscreen1","SD3Dscreen2","RSscreen1","Waterfall01"},
@@ -58,9 +60,9 @@ final class Scene {
         if (!shader.isCompiled()) throw new IllegalStateException(shader.getLog());
         sky = image(race.course == 2 ? "night_skyline_02.jpg" : "skybox_00.jpg");
         screen = screenQuad();
-        sprites = mesh(false,spriteVerts.length/6);
+        sprites = mesh(false,spriteVerts.length/6,0);
         Road mountain = race.course == 1 ? new Road() : null;
-        LinkedHashMap<String,FloatArray> batches = new LinkedHashMap<>();
+        LinkedHashMap<String,IndexedBatch> batches = new LinkedHashMap<>();
         for (String model : LEVELS[race.course]) {
             for (CourseMesh part : CourseMesh.load(model)) {
                 if (model.equals("T1Palms")) palm(part);
@@ -68,15 +70,15 @@ final class Scene {
                 for (int i = 0; i < part.indices.length; ++i) {
                     int id = part.faceMaterials == null ? 0 : part.faceMaterials[i/3];
                     String name = part.materials[id];
-                    FloatArray batch = batches.get(name);
-                    if (batch == null) batches.put(name, batch = new FloatArray());
-                    append(batch,part,i,true);
+                    IndexedBatch batch = batches.get(name);
+                    if (batch == null) batches.put(name, batch = new IndexedBatch());
+                    batch.append(part,i,true);
                 }
             }
         }
-        for (Map.Entry<String,FloatArray> e : batches.entrySet()) {
+        for (Map.Entry<String,IndexedBatch> e : batches.entrySet()) {
             String name = e.getKey();
-            FloatArray batch = e.getValue();
+            IndexedBatch batch = e.getValue();
             boolean clear = name.equals("glass.png") || name.equals("waterfall_01a.png");
             (clear ? translucent : opaque).add(new Surface(name,batch));
         }
@@ -84,7 +86,7 @@ final class Scene {
         cpu = race.cpu == null ? null : new Vehicle(race.cpu);
         initParticles(mountain);
         Gdx.app.log("Scene","Course "+(race.course+1)+" loaded "+images.size()+" textures ("+
-                textureBytes+" RGBA bytes), "+vertexBytes+" vertex buffer bytes");
+                textureBytes+" RGBA bytes), "+vertexBytes+" vertex and index buffer bytes");
     }
 
     private Texture image(String name) {
@@ -96,10 +98,10 @@ final class Scene {
         return tex;
     }
 
-    private Mesh mesh(boolean fixed,int vertices) {
-        Mesh m=new Mesh(fixed,vertices,0,VertexAttribute.Position(),
+    private Mesh mesh(boolean fixed,int vertices,int indices) {
+        Mesh m=new Mesh(fixed,vertices,indices,VertexAttribute.Position(),
                 VertexAttribute.TexCoords(0),VertexAttribute.ColorPacked());
-        vertexBytes += vertices*24L;
+        vertexBytes += vertices*24L+indices*2L;
         meshes.add(m);
         return m;
     }
@@ -112,13 +114,41 @@ final class Scene {
             v.add(x,y,0);
             v.add((x+1)/2,(1-y)/2,WHITE);
         }
-        return mesh(true,6).setVertices(v.items,0,v.size);
+        return mesh(true,6,0).setVertices(v.items,0,v.size);
     }
 
-    private static void append(FloatArray out,CourseMesh part,int i,boolean world) {
-        int v=part.indices[i]*3, uv=part.uvIndices[i]*2;
-        out.add(part.xyz[v]+(world?part.x:0),part.xyz[v+1]+(world?part.y:0),part.xyz[v+2]+(world?part.z:0));
-        out.add(part.uv[uv],part.uv[uv+1],WHITE);
+    // Model parts have independent 16-bit position and UV dictionaries. Share only
+    // identical pairs within a part so seams, pivots and triangle order stay intact.
+    static final class IndexedBatch {
+        final FloatArray vertices = new FloatArray();
+        final ShortArray indices = new ShortArray();
+        private final IntIntMap pairs = new IntIntMap();
+        private CourseMesh current;
+
+        void append(CourseMesh part,int i,boolean world) {
+            if (current!=part) {
+                pairs.clear();
+                current=part;
+            }
+            int position=part.indices[i], texCoord=part.uvIndices[i];
+            int key=(position<<16)|texCoord;
+            int index=pairs.get(key,-1);
+            if (index<0) {
+                index=vertices.size/6;
+                if (index>0xffff) throw new IllegalStateException("16-bit mesh overflow in "+part.name);
+                pairs.put(key,index);
+                int v=position*3, uv=texCoord*2;
+                vertices.add(part.xyz[v]+(world?part.x:0),part.xyz[v+1]+(world?part.y:0),part.xyz[v+2]+(world?part.z:0));
+                vertices.add(part.uv[uv],part.uv[uv+1],WHITE);
+            }
+            indices.add((short)index);
+        }
+    }
+
+    private Mesh upload(IndexedBatch batch) {
+        FloatArray v=batch.vertices;
+        ShortArray i=batch.indices;
+        return mesh(true,v.size/6,i.size).setVertices(v.items,0,v.size).setIndices(i.items,0,i.size);
     }
 
     private void palm(CourseMesh part) {
@@ -139,9 +169,9 @@ final class Scene {
         final Mesh mesh;
         final Texture texture;
         float speedX, speedY, width=1;
-        Surface(String name,FloatArray v) {
+        Surface(String name,IndexedBatch batch) {
             texture=image(name);
-            mesh=mesh(true,v.size/6).setVertices(v.items,0,v.size);
+            mesh=upload(batch);
             // Original TexScroll advances in pixels on 10 ms simulation ticks.
             int w=texture.getWidth();
             switch(name) {
@@ -177,9 +207,9 @@ final class Scene {
             skin = image(parts[0].materials[0]);
             for (int j=0;j<parts.length;j++) {
                 CourseMesh p=parts[j];
-                FloatArray v=new FloatArray(6*p.indices.length);
-                for(int i=0;i<p.indices.length;i++) append(v,p,i,false);
-                shapes[j]=mesh(true,p.indices.length).setVertices(v.items);
+                IndexedBatch batch=new IndexedBatch();
+                for(int i=0;i<p.indices.length;i++) batch.append(p,i,false);
+                shapes[j]=upload(batch);
                 for (int i=0;i<p.xyz.length;i+=3) {
                     w=max(w,abs(p.x+p.xyz[i]));
                     h=max(h,abs(p.y+p.xyz[i+1]));
