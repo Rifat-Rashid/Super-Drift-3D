@@ -1,0 +1,17 @@
+{
+  "name": "super-drift-leaderboard",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "super-drift",
+    "database_id": "00000000-0000-0000-0000-000000000000"
+  }],
+  "ratelimits": [
+    { "name": "REQUESTS", "namespace_id": "71301", "simple": { "limit": 120, "period": 60 } },
+    { "name": "SIGNUPS", "namespace_id": "71302", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SCORES", "namespace_id": "71303", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

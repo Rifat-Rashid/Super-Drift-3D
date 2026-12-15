@@ -1,0 +1,18 @@
+{
+  "name": "super-drift-leaderboard",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.11" },
+  "scripts": {
+    "test": "node --test",
+    "migrate": "wrangler d1 migrations apply super-drift --local",
+    "dev": "wrangler dev --local",
+    "check": "wrangler deploy --dry-run",
+    "migrate:live": "wrangler d1 migrations apply super-drift --remote --config wrangler.live.jsonc",
+    "deploy": "wrangler deploy --config wrangler.live.jsonc"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "wrangler": "4.173.1"
+  }
+}
