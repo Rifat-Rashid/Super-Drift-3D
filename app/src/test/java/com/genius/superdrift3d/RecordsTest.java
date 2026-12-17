@@ -51,6 +51,16 @@ public class RecordsTest {
         assertEquals(60,open().fps());
     }
 
+    @Test public void automaticThrottleIsOptInAndSurvivesRelaunch() throws IOException {
+        open().setFps(120);
+        assertFalse(open().autoThrottle());
+        open().setAutoThrottle(true);
+        assertTrue(open().autoThrottle());
+        open().setAutoThrottle(false);
+        assertFalse(open().autoThrottle());
+        assertEquals(120,open().fps());
+    }
+
     @Test public void ferrariRequiresNeonArcadeVictoryAndStaysUnlocked() throws IOException {
         Records records=open();
         assertFalse(records.unlocked());

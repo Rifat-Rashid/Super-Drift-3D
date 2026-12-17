@@ -43,7 +43,9 @@ Use `-PleaderboardUrl=` for a fully offline build. Global then shows blank rows 
 
 Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Steer with the left and right arrows. On the right, the double chevron is Gas and the two horizontal bars are Brake.
 
-In Easy mode, hold Gas, steer into a turn and slide your thumb down and right onto Drift to keep accelerating. You can also hold Gas and tap Drift with another finger. Pressing Drift alone leaves the throttle off. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
+In Easy mode, hold Gas, steer into a turn and slide your thumb down and right onto Drift to keep accelerating. You can also hold Gas and tap Drift with another finger. With manual throttle, pressing Drift alone leaves the throttle off. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
+
+**Options → Automatic Throttle** holds Gas for you in Arcade and Time Trials. It starts off and remembers your choice. Hold Brake to slow down or reverse and release it to accelerate again. In Easy mode, steer and tap Drift. In Expert mode, brake for about half a second, steer hard and release Brake while still above 60 mph.
 
 Use Cam to cycle through the three views. Reset returns the car to the course. Pause offers Resume, Restart and Main Menu. The Controls screen includes the recorded developer replay.
 

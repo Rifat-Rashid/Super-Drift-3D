@@ -329,6 +329,54 @@ public class RaceTest {
         assertTrue(r.player.braking);
     }
 
+    @Test public void automaticThrottleMatchesHoldingGasAndLetsBrakeOverrideIt() {
+        Race auto=race(2,"HachiRoku",false,false);
+        Race manual=race(2,"HachiRoku",false,false);
+        for(int i=-500;i<=305;i++){
+            if(i==0){
+                assertEquals(0,auto.player.gear);
+                auto.start();
+                manual.start();
+            }
+            int keys=(i>285?Hud.LEFT:0)|(i==305?Hud.SHIFT:0);
+            press(auto,Hud.driveInput(keys,true,auto.player));
+            press(manual,Hud.driveInput(keys|Hud.UP,false,manual.player));
+        }
+        assertTrue(auto.player.drift);
+        assertEquals(manual.player.z,auto.player.z,0);
+        assertEquals(manual.player.mph,auto.player.mph,0);
+        press(auto,Hud.driveInput(Hud.UP|Hud.DOWN,true,auto.player));
+        assertTrue(auto.player.braking);
+        press(auto,Hud.driveInput(0,true,auto.player));
+        assertFalse(auto.player.braking);
+        assertTrue(auto.player.up);
+        press(auto,Hud.driveInput(0,false,auto.player));
+        assertFalse(auto.player.up);
+    }
+
+    @Test public void releasingBrakeCanStartAnExpertDriftWithAutomaticThrottle() {
+        Race r=race(2,"HachiRoku",false,true);
+        countdown(r,Hud.UP);
+        for(int i=0;i<305;i++){
+            int keys=(i>=245?Hud.DOWN:0)|(i>285?Hud.LEFT:0);
+            press(r,Hud.driveInput(keys,true,r.player));
+        }
+        assertFalse(r.player.drift);
+        assertTrue(r.player.mph>60);
+        press(r,Hud.driveInput(Hud.LEFT,true,r.player));
+        assertTrue(r.player.drift);
+    }
+
+    @Test public void automaticThrottleCanDriveForwardAfterReversing() {
+        Race r=race(1,"Skyline",true,true);
+        countdown(r,0);
+        for(int i=0;i<150;i++)press(r,Hud.driveInput(Hud.DOWN,true,r.player));
+        assertEquals(-1,r.player.gear);
+        for(int i=0;i<250;i++)press(r,Hud.driveInput(0,true,r.player));
+        assertTrue(r.player.gear>0);
+        assertTrue(r.player.mph>5);
+    }
+
     @Test public void timedThrottleLiftAndManualDriftAreDifferent() {
         for (int mode=0;mode<3;mode++) {
             Race r=race(2,"HachiRoku",false,mode!=0);

@@ -47,7 +47,14 @@ final class Hud {
     static int pedalInput(int pedal,boolean startedOnGas){
         return pedal==SHIFT && startedOnGas?UP|SHIFT:pedal;
     }
-    int input(boolean expert){
+    static int driveInput(int bits,boolean autoThrottle,Race.Car car){
+        if(!autoThrottle)return bits;
+        // Brake needs Gas released. After reversing, the engine also needs
+        // one update with both pedals released to leave reverse gear.
+        if((bits&DOWN)!=0 || car.braking && car.gear<0)return bits&~UP;
+        return bits|UP;
+    }
+    int input(Race race,boolean autoThrottle){
         int bits=0;
         if(key(Keys.UP)||key(Keys.W))bits|=UP;
         if(key(Keys.DOWN)||key(Keys.S))bits|=DOWN;
@@ -57,10 +64,10 @@ final class Hud {
         for(int i=0;i<Gdx.input.getMaxPointers();i++)if(Gdx.input.isTouched(i)){
             float x=a.x(Gdx.input.getX(i)),y=a.y(Gdx.input.getY(i));
             bits|=steeringZone(x,y);
-            bits|=pedalInput(DrivePad.pedal(a.safeRight-x,a.bottom-y,expert),gasStart[i]);
+            bits|=pedalInput(DrivePad.pedal(a.safeRight-x,a.bottom-y,race.expert),gasStart[i]);
         }
-        held=bits;
-        return bits;
+        held=driveInput(bits,autoThrottle,race.player);
+        return held;
     }
     void render(Race race,float elapsed,float dt,boolean demo){
         Race.Car car=race.player;
