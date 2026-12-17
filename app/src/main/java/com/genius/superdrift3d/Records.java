@@ -14,6 +14,11 @@ final class Records {
         prefs.putInteger("target_fps",fps==120?120:60);
         prefs.flush();
     }
+    boolean autoThrottle(){return prefs.getBoolean("auto_throttle",false);}
+    void setAutoThrottle(boolean enabled){
+        prefs.putBoolean("auto_throttle",enabled);
+        prefs.flush();
+    }
     boolean unlocked(){return prefs.getBoolean("ferrari_unlocked",false);}
     int medals(int track){return prefs.getInteger("medals"+track,0);}
     int time(int track,int index){return prefs.getInteger("time"+track+"."+index,0);}

@@ -29,7 +29,7 @@ public final class DriftGame extends ApplicationAdapter {
     int track=1;
     int fps;
     private int camera, countdown;
-    boolean arcade=true,expert,demo;
+    boolean arcade=true,expert,demo,autoThrottle;
     float elapsed,time,hint,pulse;
     Action pending;
     private boolean resetClock, askedForName;
@@ -37,6 +37,7 @@ public final class DriftGame extends ApplicationAdapter {
     @Override public void create(){
         art=new Art();ui=new Menus(this);hud=new Hud(art);
         records=new Records(Gdx.app.getPreferences("SuperDrift"));
+        autoThrottle=records.autoThrottle();
         globalTimes=new GlobalTimes(BuildConfig.LEADERBOARD_URL,
                 ((MainActivity)Gdx.app).getSharedPreferences("GlobalTimes",0));
         applyFps();
@@ -132,6 +133,10 @@ public final class DriftGame extends ApplicationAdapter {
                 ((MainActivity)Gdx.app).editRacerName(globalTimes.scores);
                 break;
             case SHARE:globalTimes.scores.setEnabled(!globalTimes.scores.enabled);break;
+            case AUTO_THROTTLE:
+                autoThrottle=!autoThrottle;
+                records.setAutoThrottle(autoThrottle);
+                break;
             case FPS60:case FPS120:
                 records.setFps(action==Action.FPS120?120:60);
                 applyFps();
@@ -166,7 +171,7 @@ public final class DriftGame extends ApplicationAdapter {
     private void click(Action action){
         if(action==null || pending!=null)return;
         switch(action){
-            case FPS60:case FPS120:case SHARE:case NAME:
+            case FPS60:case FPS120:case AUTO_THROTTLE:case SHARE:case NAME:
             case BOARD:case PREV:case NEXT:
             case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:
                 act(action);break;
@@ -276,7 +281,7 @@ public final class DriftGame extends ApplicationAdapter {
         if(state==INTRO || state==LOADING)intro.draw(elapsed,state==LOADING);
         if(scene!=null){
             if(state!=PAUSED){
-                int held=(state==RACING || state==COUNTDOWN) && !demo?hud.input(expert):0;
+                int held=(state==RACING || state==COUNTDOWN) && !demo?hud.input(race,autoThrottle):0;
                 int ticks=resetClock?0:race.frameTicks(interval);
                 for(int i=0;i<ticks;i++)simulate(held);
                 if(state==COUNTDOWN)updateCountdown();

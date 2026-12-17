@@ -8,7 +8,7 @@ final class Menus {
     enum Action {
         PLAY, ARCADE, TRIAL, SCORES, CONTROLS, OPTIONS, FPS60, FPS120, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
-        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD, SHARE, NAME
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD, AUTO_THROTTLE, SHARE, NAME
     }
     private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","OPTIONS","CREDITS"};
     private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.OPTIONS,Action.CREDITS};
@@ -19,6 +19,8 @@ final class Menus {
     private static final String[] HELP={"GAS / BRAKE    -    UP / DOWN OR W / S","STEER    -    LEFT / RIGHT OR A / D","CAM    -    CHANGE CAMERA (C)","RESET    -    RESET CAR (SPACE)","PAUSE    -    PAUSE GAME (P)","EASY DRIFT    -    HOLD GAS, STEER AND TAP DRIFT OR SHIFT","COUNTER DRIFT    -    QUICKLY DOUBLE TAP IN THE OPPOSITE","DIRECTION OF YOUR CURRENT DRIFT. 5 FRAME LINK."};
     private static final String[] EASY_HELP={"EASY DRIFT - FOR NOVICE DRIVERS","","HOLD GAS AND STEER INTO A TURN.","SLIDE FROM GAS TO DRIFT OR TAP SHIFT.","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES SMALL SPEED BOOST."};
     private static final String[] EXPERT_HELP={"EXPERT DRIFT - FOR EXPERIENCED DRIVERS","","RELEASE ACCELERATE FOR 1 SECOND, THEN","STEER HARD AND STEP ON THE GAS.","","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES BIG SPEED BOOST."};
+    private static final String[] EASY_AUTO_HELP={"EASY DRIFT - AUTOMATIC THROTTLE","","STEER INTO A TURN AND TAP DRIFT","OR PRESS SHIFT.","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES SMALL SPEED BOOST."};
+    private static final String[] EXPERT_AUTO_HELP={"EXPERT DRIFT - AUTOMATIC THROTTLE","","AT SPEED, BRAKE BRIEFLY, THEN STEER","HARD AND RELEASE BRAKE ABOVE 60 MPH.","","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES BIG SPEED BOOST."};
     private final Art a;
     private final DriftGame g;
     private final Flag flag=new Flag();
@@ -123,17 +125,14 @@ final class Menus {
             case OPTIONS:
                 a.pic("logo01.png",375,50);
                 a.box(375,232,458,270,BLACK,.91f);
-                a.txt("OPTIONS",375,125,4,26);
-                a.txt("FRAME RATE",375,161,0,16);
+                a.txt("OPTIONS",375,119,4,26);
                 rateButton(Action.FPS60,275,"60 FPS",g.fps==60);
                 rateButton(Action.FPS120,475,"120 FPS",g.fps==120);
-                a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,248,0,15);
+                a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,197,0,15);
+                toggle(Action.AUTO_THROTTLE,"AUTOMATIC THROTTLE",236,g.autoThrottle);
                 if(g.globalTimes.configured()){
                     ScoreSync scores=g.globalTimes.scores;
-                    a.box(375,284,378,39,WHITE,.16f);
-                    a.text("SHARE BEST TIMES",201,284,0,17,WHITE,false);
-                    a.text(scores.enabled?"ON":"OFF",520,284,4,21,scores.enabled?ICE:WHITE,true);
-                    highlight(Action.SHARE,375,284,378,39);
+                    toggle(Action.SHARE,"SHARE BEST TIMES",284,scores.enabled);
                     if(scores.enabled){
                         a.box(375,332,378,39,WHITE,.16f);
                         a.field(scores.name.isEmpty()?"SET GLOBAL NAME":scores.name,201,332,0,17,WHITE,232);
@@ -153,8 +152,8 @@ final class Menus {
                 break;
             case MODES:
                 a.box(375,50,450,27,0,1);a.txt("SELECT DRIFT MODE",375,50,4,24);
-                drift(185,Action.EASY,"EASY MODE",EASY_HELP);
-                drift(565,Action.EXPERT,"EXPERT MODE",EXPERT_HELP);break;
+                drift(185,Action.EASY,"EASY MODE",g.autoThrottle?EASY_AUTO_HELP:EASY_HELP);
+                drift(565,Action.EXPERT,"EXPERT MODE",g.autoThrottle?EXPERT_AUTO_HELP:EXPERT_HELP);break;
             case HELP:
                 a.box(375,172,538,314,0,.85f);
                 a.txt("CONTROLS",375,41,0,16);
@@ -188,9 +187,15 @@ final class Menus {
         sounds();
     }
     private void rateButton(Action action,float x,String text,boolean selected){
-        a.box(x,205,178,50,selected?ICE:WHITE,selected?1:.16f);
-        a.text(text,x,205,4,22,selected?BLACK:WHITE,true);
-        highlight(action,x,205,178,50);
+        a.box(x,160,178,42,selected?ICE:WHITE,selected?1:.16f);
+        a.text(text,x,160,4,22,selected?BLACK:WHITE,true);
+        highlight(action,x,160,178,42);
+    }
+    private void toggle(Action action,String title,float y,boolean enabled){
+        a.box(375,y,378,39,WHITE,.16f);
+        a.text(title,201,y,0,17,WHITE,false);
+        a.text(enabled?"ON":"OFF",520,y,4,21,enabled?ICE:WHITE,true);
+        highlight(action,375,y,378,39);
     }
     private void drift(float x,Action act,String name,String[] lines){
         a.box(x,244,360,200,BLACK,.65f);
