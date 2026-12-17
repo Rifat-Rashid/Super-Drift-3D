@@ -23,7 +23,9 @@ Release builds enable R8 and resource shrinking. They use your local Android deb
 
 On the scoreboard or after a win, tap either arrow around **Local Best Times** to switch between local and global results. Tap the course tabs to change tracks on the scoreboard. The bottom arrows page through ten ranks at a time. A saved page remains visible during a refresh or if the connection fails. A page that has never loaded shows blank records until it succeeds.
 
-**Options → Share Best Times** is on by default. The first eligible finish creates a guest with a random name such as `RACER 8D14A3`. Options shows your name and the global board highlights your row. The guest credential stays in private app storage, outside Android backups. Clearing app data or reinstalling loses access to that guest.
+**Options → Share Best Times** is on by default. Choose **Set Global Name** there or after your first eligible finish. Your public nickname can contain 2–20 ASCII letters and digits, with spaces, underscores or hyphens between them. Cancel to keep the run queued until you choose a name.
+
+Tap **Edit** in Options or **Edit Global Name** on the global board to change your name across all courses. Version 5 players keep their guest identity and best times. An offline rename shows as pending until the server confirms it. The guest credential stays in private app storage outside Android backups. Clearing app data or reinstalling loses access to that guest.
 
 Arcade wins and completed Time Trials share a single personal best per course. The app sends the course, car, mode, first-place finish and lap times in milliseconds. The public top 50 shows the guest name and ID, car, mode, rank and total time. Losses, replays and past local records are never uploaded. Older records lack the individual lap times and mode.
 
@@ -39,7 +41,9 @@ Use `-PleaderboardUrl=` for a fully offline build. Global then shows blank rows 
 
 ## Play
 
-Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Touch the arrows to steer and hold Gas or Brake. In Easy mode, hold Gas and steer into a turn, then tap Drift to start a slide. Keep holding Gas and countersteer to control the slide. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
+Tap Play. Select Arcade or Time Trials, then a course, car and drift mode. The landscape view uses the full display and keeps the original proportions. Steer with the left and right arrows. On the right, the double chevron is Gas and the two horizontal bars are Brake.
+
+In Easy mode, hold Gas, steer into a turn and slide your thumb down and right onto Drift to keep accelerating. You can also hold Gas and tap Drift with another finger. Pressing Drift alone leaves the throttle off. In Expert mode, lift off the gas at speed, steer hard and accelerate again.
 
 Use Cam to cycle through the three views. Reset returns the car to the course. Pause offers Resume, Restart and Main Menu. The Controls screen includes the recorded developer replay.
 

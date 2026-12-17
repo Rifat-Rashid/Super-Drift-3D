@@ -70,6 +70,7 @@ Use HTTPS in production. JSON requests are limited to 1,024 bytes. Endpoints req
 | `GET /v1/boards/{track}?page=1` | No | Returns `track`, `course`, `page`, `hasNext`, and up to ten entries. Pages 1 to 5, default 1. Responses can be cached for 15 seconds. |
 | `PUT /v1/boards/{track}` | Yes | Send a finish as above. Returns `track`, `improved`, and `best` with `timeMs`, `car` and `mode`. Retries are safe. |
 | `GET /v1/me` | Yes | Returns `playerId`, `name` and personal bests by track, including times outside the top 50. |
+| `PUT /v1/me` | Yes | Send `{"name":"Night Drift"}` to rename the authenticated guest. Returns `playerId` and `name`. Preserves the guest token, scores and ranking timestamps. Shares the score submission rate limit. |
 | `DELETE /v1/me` | Yes | Permanently deletes the guest and scores, invalidates the token and returns 204. |
 
 The public entries contain rank, playerId, name, timeMs, car and mode. Choose a pseudonym of 2 to 20 ASCII characters with letters or digits at both ends. Internal spaces, underscores and hyphens are allowed. Names can repeat. Losing a guest token loses access to that identity. The database stores only the SHA-256 digest of each random 256-bit token.

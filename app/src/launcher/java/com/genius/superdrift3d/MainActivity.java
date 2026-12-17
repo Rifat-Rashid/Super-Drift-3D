@@ -1,5 +1,10 @@
 package com.genius.superdrift3d;
 
+import android.app.AlertDialog;
+import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -21,6 +26,55 @@ public final class MainActivity extends AndroidApplication {
     private boolean foreground;
     private static volatile boolean focused;
     private int targetFps=60;
+    private AlertDialog nameDialog;
+
+    void editRacerName(ScoreSync scores) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || nameDialog != null) return;
+            AlertDialog.Builder builder = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert);
+            EditText field = new EditText(builder.getContext());
+            field.setSingleLine();
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            field.setHint("Racer name");
+            field.setText(scores.name);
+            field.selectAll();
+            int pad = (int)(24 * getResources().getDisplayMetrics().density);
+            FrameLayout container = new FrameLayout(builder.getContext());
+            container.setPadding(pad, 0, pad, 0);
+            container.addView(field, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            AlertDialog dialog = builder
+                    .setTitle("Global leaderboard name")
+                    .setMessage("Choose a public nickname of 2–20 characters. Use A–Z, a–z or 0–9 with spaces, _ or - in between.")
+                    .setView(container)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("Save", null).create();
+            nameDialog = dialog;
+            dialog.setOnDismissListener(d -> nameDialog = null);
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dialog.show();
+            field.requestFocus();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String name = field.getText().toString().trim();
+                if (!ScoreSync.validName(name)) {
+                    dialog.setTitle("Check your racer name");
+                    field.requestFocus();
+                    return;
+                }
+                scores.setName(name);
+                dialog.dismiss();
+            });
+            field.setOnEditorActionListener((v, action, event) -> {
+                if (action != EditorInfo.IME_ACTION_DONE) return false;
+                return dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            });
+        });
+    }
+
+    @Override protected void onDestroy() {
+        if (nameDialog != null) nameDialog.dismiss();
+        super.onDestroy();
+    }
     private final FramePacer pacer=new FramePacer();
     private final Choreographer.FrameCallback frames=new Choreographer.FrameCallback() {
         @Override public void doFrame(long time) {
