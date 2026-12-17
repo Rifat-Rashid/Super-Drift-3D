@@ -57,11 +57,16 @@ async function hash(token) {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))));
 }
 
-async function register(request, db) {
+async function playerName(request) {
   const { name } = await body(request, ["name"]);
   if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,18}[a-zA-Z0-9]$/.test(name)) {
     fail(400, "invalid_name");
   }
+  return name;
+}
+
+async function register(request, db) {
+  const name = await playerName(request);
   const playerId = crypto.randomUUID();
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await db.prepare("INSERT INTO players (id, name, token_hash) VALUES (?, ?, ?)")
@@ -142,8 +147,16 @@ async function route(request, env) {
     return submit(request, db, playerId, Number(match[1]));
   }
   if (pathname === "/v1/me") {
-    if (!["GET", "DELETE"].includes(method)) fail(405, "method_not_allowed", { Allow: "GET, DELETE" });
+    if (!["GET", "PUT", "DELETE"].includes(method)) fail(405, "method_not_allowed", { Allow: "GET, PUT, DELETE" });
     const player = await authenticate(request, db);
+    if (method === "PUT") {
+      await limit(env.SCORES, player.playerId);
+      const name = await playerName(request);
+      if (name !== player.name) {
+        await db.prepare("UPDATE players SET name = ? WHERE id = ?").bind(name, player.playerId).run();
+      }
+      return reply({ playerId: player.playerId, name });
+    }
     if (method === "DELETE") {
       await db.prepare("DELETE FROM players WHERE id = ?").bind(player.playerId).run();
       return new Response(null, { status: 204 });

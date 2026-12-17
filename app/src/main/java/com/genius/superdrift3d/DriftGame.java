@@ -32,7 +32,7 @@ public final class DriftGame extends ApplicationAdapter {
     boolean arcade=true,expert,demo;
     float elapsed,time,hint,pulse;
     Action pending;
-    private boolean resetClock;
+    private boolean resetClock, askedForName;
     private long loaded;
     @Override public void create(){
         art=new Art();ui=new Menus(this);hud=new Hud(art);
@@ -78,6 +78,7 @@ public final class DriftGame extends ApplicationAdapter {
         beginCountdown();
     }
     private void beginCountdown(){
+        hud.resetTouches();
         camera=0;
         countdown=0;resetClock=true;
         audio.volume(.15f);audio.music(SONG[track]);
@@ -88,6 +89,7 @@ public final class DriftGame extends ApplicationAdapter {
             state=beforePause;
             ui.clear();pending=null;resetClock=true;
         }else if(state==RACING || state==REPLAY && !demo){
+            hud.resetTouches();
             beforePause=state;state=PAUSED;ui.clear();pending=null;audio.stopCars();
         }
     }
@@ -125,6 +127,10 @@ public final class DriftGame extends ApplicationAdapter {
             case ARCADE: case TRIAL:arcade=action==Action.ARCADE;change(COURSES);break;
             case CONTROLS:change(HELP);break;
             case OPTIONS:change(OPTIONS);break;
+            case NAME:
+                askedForName=true;
+                ((MainActivity)Gdx.app).editRacerName(globalTimes.scores);
+                break;
             case SHARE:globalTimes.scores.setEnabled(!globalTimes.scores.enabled);break;
             case FPS60:case FPS120:
                 records.setFps(action==Action.FPS120?120:60);
@@ -160,7 +166,7 @@ public final class DriftGame extends ApplicationAdapter {
     private void click(Action action){
         if(action==null || pending!=null)return;
         switch(action){
-            case FPS60:case FPS120:case SHARE:
+            case FPS60:case FPS120:case SHARE:case NAME:
             case BOARD:case PREV:case NEXT:
             case PAUSE:case CAMERA:case RESET:case PLAY:case SOUND:case MUSIC:
                 act(action);break;
@@ -181,6 +187,7 @@ public final class DriftGame extends ApplicationAdapter {
         @Override public boolean touchDown(int x,int y,int pointer,int button){
             float px=art.x(x),py=art.y(y);
             steering[pointer]=driving()?hud.steeringZone(px,py):0;
+            if(driving())hud.touch(pointer,px,py,true);
             if(demo && state==REPLAY){home();return true;}
             ui.point(px,py);
             click(ui.at(px,py));
@@ -190,10 +197,12 @@ public final class DriftGame extends ApplicationAdapter {
             ui.point(art.x(x),art.y(y));return true;
         }
         @Override public boolean touchDragged(int x,int y,int pointer){
+            if(driving())hud.touch(pointer,art.x(x),art.y(y),false);
             movePointer(pointer,hud.steeringZone(art.x(x),art.y(y)));
             return true;
         }
         @Override public boolean touchUp(int x,int y,int pointer,int button){
+            hud.release(pointer);
             movePointer(pointer,0);
             ui.point(-1000,-1000);return true;
         }
@@ -229,6 +238,7 @@ public final class DriftGame extends ApplicationAdapter {
             records.result(track,arcade,race.position,race.timeMs,car);
             globalTimes.scores.finish(track,arcade,race.position,race.timeMs,car,race.lapTimes);
             change(RESULT);
+            if(race.position==1 && !askedForName && globalTimes.scores.awaitingName())act(Action.NAME);
         }
     }
     // MultiText is an interval timer. A slow frame can drop physics updates

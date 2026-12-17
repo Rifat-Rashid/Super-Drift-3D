@@ -163,16 +163,21 @@ final class Art {
                 advance[c]=p.measureText(s);
                 canvas.drawText(s,(c%16+.5f)*CELL,(c/16-1.5f)*CELL-bbox.centerY(),p);
             }
-            Pixmap pix=new Pixmap(bitmap.getWidth(),bitmap.getHeight(),Pixmap.Format.LuminanceAlpha);
-            int[] row=new int[bitmap.getWidth()];
-            java.nio.ByteBuffer buf=pix.getPixels();
-            for(int y=0;y<bitmap.getHeight();y++){
-                bitmap.getPixels(row,0,row.length,0,y,row.length,1);
-                for(int argb:row)buf.put((byte)255).put((byte)(argb>>>24));
-            }
-            buf.flip();bitmap.recycle();
-            atlas=managed(pix);atlas.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
+            atlas=mask(bitmap);
         }
+    }
+    static Texture mask(Bitmap bitmap){
+        Pixmap pix=new Pixmap(bitmap.getWidth(),bitmap.getHeight(),Pixmap.Format.LuminanceAlpha);
+        int[] row=new int[bitmap.getWidth()];
+        java.nio.ByteBuffer buf=pix.getPixels();
+        for(int y=0;y<bitmap.getHeight();y++){
+            bitmap.getPixels(row,0,row.length,0,y,row.length,1);
+            for(int argb:row)buf.put((byte)255).put((byte)(argb>>>24));
+        }
+        buf.flip();bitmap.recycle();
+        Texture texture=managed(pix);
+        texture.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
+        return texture;
     }
     void dispose(){
         batch.dispose(); release(pixel);
@@ -181,5 +186,5 @@ final class Art {
         }
         for(Glyphs font:fonts)if(font!=null)release(font.atlas);
     }
-    private static void release(Texture t){t.dispose();t.getTextureData().consumePixmap().dispose();}
+    static void release(Texture t){t.dispose();t.getTextureData().consumePixmap().dispose();}
 }

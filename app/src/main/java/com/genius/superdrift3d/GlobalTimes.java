@@ -66,9 +66,11 @@ final class GlobalTimes {
     }
 
     private void submitted(int track) {
-        for (int i = 0; i < 5; i++) slots[track * 5 + i].refreshed = 0;
+        // Renaming a guest affects every course.
+        for (int i = 0; i < slots.length; i++)
+            if (track < 0 || i / 5 == track) slots[i].refreshed = 0;
         int key = visible;
-        if (key >= 0 && key / 5 == track) refresh(key);
+        if (key >= 0 && (track < 0 || key / 5 == track)) refresh(key);
     }
 
     private String address(int track, int page) {

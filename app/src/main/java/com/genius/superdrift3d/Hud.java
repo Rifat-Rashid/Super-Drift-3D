@@ -13,6 +13,8 @@ final class Hud {
     static final int UP=1, DOWN=2, LEFT=4, RIGHT=8, SHIFT=16;
     private final Art a;
     private final Texture dial;
+    private final DrivePad pad=new DrivePad();
+    private final boolean[] gasStart=new boolean[Gdx.input.getMaxPointers()];
     private final Pixmap circle;
     private static final String[] DIGITS={"0","1","2","3","4","5","6","7","8","9"};
     private float needle;
@@ -29,17 +31,21 @@ final class Hud {
         dial=new Texture(new PixmapTextureData(circle,circle.getFormat(),false,false,true));
         dial.setFilter(Texture.TextureFilter.Linear,Texture.TextureFilter.Linear);
     }
-    void dispose(){dial.dispose();circle.dispose();}
+    void dispose(){dial.dispose();circle.dispose();pad.dispose();}
     private boolean key(int code){return Gdx.input.isKeyPressed(code);}
     int steeringZone(float x,float y){
-        if(y<a.bottom-115 || x>=a.safeLeft+192)return 0;
-        return x<a.safeLeft+86?LEFT:RIGHT;
+        return DrivePad.steering(x-a.safeLeft,a.bottom-y);
     }
-    static int pedalZone(float fromRight,boolean expert){
-        if(fromRight<92)return UP;
-        if(fromRight<177)return DOWN;
-        if(!expert && fromRight<266)return SHIFT;
-        return 0;
+    void touch(int pointer,float x,float y,boolean start){
+        int pedal=DrivePad.pedal(a.safeRight-x,a.bottom-y,false);
+        gasStart[pointer]=start?pedal==UP:gasStart[pointer] && (pedal==UP || pedal==SHIFT);
+    }
+    void release(int pointer){gasStart[pointer]=false;}
+    void resetTouches(){java.util.Arrays.fill(gasStart,false);held=0;}
+
+    // Only a continuous slide starting on Gas can carry throttle into Drift.
+    static int pedalInput(int pedal,boolean startedOnGas){
+        return pedal==SHIFT && startedOnGas?UP|SHIFT:pedal;
     }
     int input(boolean expert){
         int bits=0;
@@ -50,20 +56,11 @@ final class Hud {
         if(key(Keys.SHIFT_LEFT)||key(Keys.SHIFT_RIGHT))bits|=SHIFT;
         for(int i=0;i<Gdx.input.getMaxPointers();i++)if(Gdx.input.isTouched(i)){
             float x=a.x(Gdx.input.getX(i)),y=a.y(Gdx.input.getY(i));
-            if(y<a.bottom-115)continue;
             bits|=steeringZone(x,y);
-            bits|=pedalZone(a.safeRight-x,expert);
+            bits|=pedalInput(DrivePad.pedal(a.safeRight-x,a.bottom-y,expert),gasStart[i]);
         }
         held=bits;
         return bits;
-    }
-    private void control(int bit,float x,String label){
-        float y=a.bottom-58;
-        boolean on=(held&bit)!=0;
-        a.box(x,y,76,66,on?ICE:WHITE,on?.96f:.48f);
-        a.box(x,y,73,63,on?0x003757:BLACK,on?.86f:.63f);
-        if(bit==LEFT||bit==RIGHT)a.pic(bit==LEFT?"left_arrow.png":"right_arrow.png",x,y,35,35,1);
-        else a.txt(label,x,y,0,17);
     }
     void render(Race race,float elapsed,float dt,boolean demo){
         Race.Car car=race.player;
@@ -77,9 +74,10 @@ final class Hud {
         // The original only hides the timing fields at the finish. CarReplay
         // continues feeding the tachometer while the result menu is open.
         if(race.replaying || race.finished){
-            gauge(a.safeRight-79,a.bottom-79,car,dt);
+            gauge(a.safeRight-79,a.bottom-79,car,dt,1);
             return;
         }
+        a.rect(a.left,a.top,x-a.left+222,43+16*race.laps,0x081429,.45f);
         a.text("POSITION: "+race.position,x,a.top+14,3,14,WHITE,false);
         a.text(race.started?"TOTAL: "+Records.clock(race.timeMs):"TOTAL TIME: ",x,a.top+30,3,14,WHITE,false);
         for(int i=0;i<race.laps;i++){
@@ -91,34 +89,34 @@ final class Hud {
             a.box(375,178,word.length()*64+4,60,BLACK,1);
             a.txt(word,375,178,4,64);
         }
-        float gx=a.safeRight-79,gy=a.bottom-180;
-        gauge(gx,gy,car,dt);
-        if(demo)return;
-        control(LEFT,a.safeLeft+44,"");
-        control(RIGHT,a.safeLeft+128,"");
-        control(UP,a.safeRight-46,"GAS");
-        control(DOWN,a.safeRight-130,"BRAKE");
-        if(!race.expert)control(SHIFT,a.safeRight-214,"DRIFT");
+        if(demo)gauge(a.safeRight-79,a.bottom-180,car,dt,1);
+        else{
+            gauge(a.safeRight-170,a.bottom-50,car,dt,.59f);
+            pad.draw(a,held,race.expert,race.started);
+        }
     }
-    private void gauge(float x,float y,Race.Car car,float dt){
+    private void gauge(float x,float y,Race.Car car,float dt,float scale){
         a.tint(WHITE,1);
-        a.batch.draw(dial,x-80,422-y-80,160,160);
+        a.batch.draw(dial,x-80*scale,422-y-80*scale,160*scale,160*scale);
         for(int i=0;i<=45;i++){
             float angle=-230+280*i/45f;
             float u=(float)cos(toRadians(angle)),v=(float)sin(toRadians(angle));
             boolean major=i%5==0;
-            a.line(x+u*69,y+v*69,6,major?3:1,angle,i>=35?0xcc0000:0,1);
+            a.line(x+u*69*scale,y+v*69*scale,6*scale,(major?3:1)*scale,angle,i>=35?0xcc0000:0,1);
         }
         for(int i=0;i<=9;i++){
             double angle=toRadians(-230+280*i/9f);
-            a.txt(DIGITS[i],x+(float)cos(angle)*55,y+(float)sin(angle)*55,2,12);
+            a.txt(DIGITS[i],x+(float)cos(angle)*55*scale,y+(float)sin(angle)*55*scale,2,12*scale);
         }
-        a.box(x,y-35,14,14,0,1);a.box(x,y+25,46,20,0,1);
-        a.pic("logo02a.png",x,y-16,86,22,1);
-        a.txt(car.gear<0?"R":car.gear==0?"N":DIGITS[car.gear],x,y-35,2,12);
-        a.text(Integer.toString((int)abs(car.mph)),x-21,y+25,2,20,0xffcc33,false);
-        a.txt("MPH",x,y+43,2,12);a.txt("RPM",x,y+55,2,12);
+        a.box(x,y-35*scale,14*scale,14*scale,0,1);
+        a.pic("logo02a.png",x,y-16*scale,86*scale,22*scale,1);
+        a.txt(car.gear<0?"R":car.gear==0?"N":DIGITS[car.gear],x,y-35*scale,2,12*scale);
+        float speedSize=Math.max(15,20*scale);
+        a.box(x,y+25*scale,2.3f*speedSize,speedSize,0,1);
+        a.text(Integer.toString((int)abs(car.mph)),x,y+25*scale,2,speedSize,0xffcc33,true);
+        a.txt("MPH",x,y+45*scale,2,12*scale);
+        if(scale==1)a.txt("RPM",x,y+55,2,12);
         needle+=(-230+car.rpm*(280f/7700)-needle)*(1-(float)pow(.9,dt*60));
-        a.line(x,y,63,3,needle,0xcc0000,1);
+        a.line(x,y,63*scale,3*scale,needle,0xcc0000,1);
     }
 }

@@ -62,6 +62,26 @@ test("a guest owns their times and can delete them and revoke their token", asyn
   assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM bests").first("n"), 0);
 });
 
+test("a rename keeps the same guest, ranks and times on every course", async () => {
+  const guest = await join("RACER ABC123");
+  const other = await join("Rival");
+  await submit(0, guest, result(121000));
+  await submit(1, other, result(68000));
+  await submit(1, guest, result(69000));
+  const before = await call("me", "GET", guest.token);
+  const name = "Blue_Drift-7";
+  await call("me", "PUT", null, { name }, 401);
+  await call("me", "PUT", guest.token, { name, playerId: other.playerId }, 400);
+  for (const invalid of ["A", "-Ace", "Ace!", "Ace ", "A".repeat(21)])
+    await call("me", "PUT", guest.token, { name: invalid }, 400);
+  assert.deepEqual(await call("me", "GET", guest.token), before);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await call("me", "PUT", guest.token, { name }), { name, playerId: guest.playerId });
+  assert.deepEqual(await call("me", "GET", guest.token), { ...before, name });
+  assert.equal((await call("boards/0")).entries[0].name, name);
+  assert.deepEqual((await call("boards/1")).entries.map(r => r.name), ["Rival", name]);
+});
+
 test("retries, ties and concurrent finishes preserve the winning car and mode", async () => {
   const racer = await join("Drift");
   await submit(1, racer, result(82000));

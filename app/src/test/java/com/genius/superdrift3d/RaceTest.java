@@ -301,10 +301,18 @@ public class RaceTest {
     }
 
     @Test public void touchDriftRequiresSeparateGasAndSteering() {
-        int drift=Hud.pedalZone(214,false);
-        int gas=Hud.pedalZone(46,false);
-        int brake=Hud.pedalZone(130,false);
-        assertEquals(0,Hud.pedalZone(214,true));
+        int drift=DrivePad.pedal(61,56,false);
+        int gas=DrivePad.pedal(94,146,false);
+        int brake=DrivePad.pedal(170,143,false);
+        assertEquals(Hud.SHIFT,Hud.pedalInput(drift,false));
+        assertEquals(Hud.UP|Hud.SHIFT,Hud.pedalInput(drift,true));
+        assertEquals(Hud.DOWN,Hud.pedalInput(brake,true));
+        assertEquals(0,DrivePad.pedal(61,56,true));
+        assertEquals(0,DrivePad.pedal(170,56,false));
+        assertEquals(0,DrivePad.pedal(94,280,false));
+        assertEquals(Hud.LEFT,DrivePad.steering(57,143));
+        assertEquals(Hud.RIGHT,DrivePad.steering(151,143));
+        assertEquals(0,DrivePad.steering(151,28));
         Race r=race(2,"HachiRoku",false,false);
         countdown(r,drift);
         for(int i=0;i<200;i++)press(r,drift);

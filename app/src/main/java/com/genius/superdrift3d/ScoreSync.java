@@ -7,8 +7,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
@@ -26,6 +24,7 @@ final class ScoreSync {
     private int backoff = 15;
     volatile boolean enabled;
     volatile String name, playerId;
+    private String syncedName;
 
     ScoreSync(String origin, SharedPreferences prefs, LeaderboardApi api,
               ScheduledExecutorService worker, IntConsumer updated) {
@@ -38,11 +37,32 @@ final class ScoreSync {
         enabled = !origin.isEmpty() && prefs.getBoolean(prefix + "enabled", true);
         name = prefs.getString(prefix + "name", "");
         playerId = prefs.getString(prefix + "id", "");
+        // Version 5 stored the assigned name with the guest token.
+        syncedName = prefs.getString(prefix + "syncedName", name);
         if (enabled) for (int i = 0; i < 3; i++) {
             pending[i] = prefs.getString(prefix + "pending" + i, null);
             if (pending[i] != null) status[i] = "UPLOAD QUEUED";
         }
     }
+
+    static boolean validName(String value) {
+        return value.matches("[A-Za-z0-9][A-Za-z0-9 _-]{0,18}[A-Za-z0-9]");
+    }
+
+    synchronized boolean renamePending() {
+        return !playerId.isEmpty() && !name.equals(syncedName);
+    }
+
+    synchronized void setName(String value) {
+        if (!enabled || !validName(value) || value.equals(name)) return;
+        name = value;
+        // A previous PUT may have reached the server even if its response was lost.
+        syncedName = "";
+        prefs.edit().putString(prefix + "name", name).putString(prefix + "syncedName", "").apply();
+        schedule(0);
+    }
+
+    synchronized boolean awaitingName() { return enabled && name.isEmpty() && next() >= 0; }
 
     synchronized void setEnabled(boolean value) {
         if (origin.isEmpty()) return;
@@ -53,6 +73,7 @@ final class ScoreSync {
             status[i] = null;
         }
         edit.apply();
+        schedule(0);
     }
 
     synchronized String status(int track) { return status[track]; }
@@ -102,43 +123,86 @@ final class ScoreSync {
 
     // Called under the queue lock. Network calls never hold it.
     private void schedule(int seconds) {
-        if (scheduled || paused || !enabled || next() < 0) return;
+        if (scheduled || paused || !enabled || name.isEmpty() || (!renamePending() && next() < 0)) return;
         scheduled = true;
         worker.schedule(this::send, seconds, TimeUnit.SECONDS);
     }
 
-    private String register() throws JSONException, IOException {
-        String alias = "RACER " + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+    private String register(String alias) throws JSONException, IOException {
         String body = new JSONObject().put("name", alias).toString();
         JSONObject result = new JSONObject(api.request("POST", origin + "/v1/players", body, null));
         String id = result.getString("playerId"), token = result.getString("token");
         if (!alias.equals(result.getString("name")) || id.isEmpty() || !token.matches("[0-9a-f]{64}"))
             throw new IOException("Invalid registration");
         // Persist the one-time credential before sending the first score.
-        if (!prefs.edit().putString(prefix + "name", alias).putString(prefix + "id", id)
+        if (!prefs.edit().putString(prefix + "syncedName", alias).putString(prefix + "id", id)
                 .putString(prefix + "token", token).commit()) throw new IOException("Cannot save guest");
-        playerId = id;
-        name = alias;
+        synchronized (this) {
+            playerId = id;
+            syncedName = alias;
+        }
         return token;
+    }
+
+    private synchronized void forgetGuest() {
+        SharedPreferences.Editor edit = prefs.edit().remove(prefix + "token")
+                .remove(prefix + "id").remove(prefix + "syncedName");
+        for (int i = 0; i < 3; i++) edit.remove(prefix + "best" + i);
+        edit.apply();
+        playerId = syncedName = "";
+    }
+
+    private void rename(String alias, String token) {
+        int wait = 0;
+        boolean saved = false;
+        try {
+            String body = new JSONObject().put("name", alias).toString();
+            JSONObject result = new JSONObject(api.request("PUT", origin + "/v1/me", body, token));
+            saved = playerId.equals(result.getString("playerId")) && alias.equals(result.getString("name"));
+        } catch (LeaderboardApi.Failure failure) {
+            wait = failure.retryAfter;
+            if (failure.status == 401) forgetGuest();
+        } catch (IOException | JSONException | RuntimeException ignored) {
+            // The requested name stays queued across restarts.
+        }
+        synchronized (this) {
+            if (saved) {
+                syncedName = alias;
+                prefs.edit().putString(prefix + "syncedName", alias).apply();
+            }
+            reschedule(saved, wait);
+        }
+        if (saved) updated.accept(-1);
+    }
+
+    private void reschedule(boolean success, int wait) {
+        scheduled = false;
+        schedule(success ? 0 : Math.max(wait, backoff));
+        backoff = success ? 15 : Math.min(300, backoff * 2);
     }
 
     private void send() {
         int track, submitted;
-        String body;
+        String body, alias;
         synchronized (this) {
-            track = next();
-            if (paused || !enabled || track < 0) { scheduled = false; return; }
-            body = pending[track];
-            submitted = prefs.getInt(prefix + "time" + track, 0);
-            status[track] = "SENDING TIME";
+            if (paused || !enabled || (!renamePending() && next() < 0)) { scheduled = false; return; }
+            alias = name;
+            track = renamePending() ? -1 : next();
+            body = track < 0 ? null : pending[track];
+            submitted = track < 0 ? 0 : prefs.getInt(prefix + "time" + track, 0);
+            if (track >= 0) status[track] = "SENDING TIME";
         }
         int best = 0, wait = 0;
         boolean rejected = false;
         String token = prefs.getString(prefix + "token", null);
+        if (track < 0) {
+            rename(alias, token);
+            return;
+        }
         try {
-            if (token == null) token = register();
+            if (token == null) token = register(alias);
             synchronized (this) {
-                if (!enabled || pending[track] != body || paused) {
+                if (!enabled || pending[track] != body || paused || renamePending()) {
                     scheduled = false;
                     if (pending[track] == body) status[track] = "UPLOAD QUEUED";
                     schedule(0);
@@ -153,24 +217,15 @@ final class ScoreSync {
                 best = (int) time;
         } catch (LeaderboardApi.Failure failure) {
             wait = failure.retryAfter;
-            if (failure.status == 401 && token != null) {
-                // The Worker no longer recognizes this guest. Keep the unsent runs.
-                SharedPreferences.Editor edit = prefs.edit().remove(prefix + "token")
-                        .remove(prefix + "id").remove(prefix + "name");
-                for (int i = 0; i < 3; i++) edit.remove(prefix + "best" + i);
-                edit.apply();
-                playerId = name = "";
-            }
+            if (failure.status == 401 && token != null) forgetGuest();
             rejected = failure.status == 400 || failure.status == 413 || failure.status == 415;
         } catch (IOException | JSONException | RuntimeException transientError) {
             // Keep the exact body for an idempotent retry, even if the reply was lost.
         }
         synchronized (this) {
-            scheduled = false;
             if (best == 0 && !rejected) {
                 if (pending[track] == body) status[track] = "UPLOAD QUEUED";
-                schedule(Math.max(wait, backoff));
-                backoff = Math.min(300, backoff * 2);
+                reschedule(false, wait);
                 return;
             }
             SharedPreferences.Editor edit = prefs.edit();
@@ -181,8 +236,7 @@ final class ScoreSync {
                 status[track] = rejected ? "LOCAL ONLY" : best < submitted ? "BEST UNCHANGED" : "TIME SUBMITTED";
             }
             edit.apply();
-            backoff = 15;
-            schedule(0);
+            reschedule(true, 0);
         }
         if (best > 0) updated.accept(track);
     }

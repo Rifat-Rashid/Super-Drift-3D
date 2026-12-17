@@ -30,6 +30,7 @@ public class ScoreSyncTest {
     private final CountDownLatch release = new CountDownLatch(1);
     private volatile boolean delay;
     private volatile int putStatus = 200, best;
+    private volatile String publicName;
     private final String origin = "https://test.invalid";
     private GlobalTimes boards;
 
@@ -62,8 +63,15 @@ public class ScoreSyncTest {
         requests.add(method + " " + path + " " + (token == null ? "public" :
                 token.equals(key) ? "guest" : "invalid"));
         try {
-            if (method.equals("POST"))
+            if (method.equals("POST")) {
+                publicName = new JSONObject(body).getString("name");
                 return new JSONObject(body).put("playerId", "guest1").put("token", key).toString();
+            }
+            if (path.equals("/v1/me") && method.equals("PUT")) {
+                if (putStatus != 200) throw new LeaderboardApi.Failure(putStatus, 60);
+                publicName = new JSONObject(body).getString("name");
+                return new JSONObject(body).put("playerId", "guest1").toString();
+            }
             if (method.equals("PUT")) {
                 JSONObject run = new JSONObject(body);
                 scores.add(run);
@@ -75,7 +83,7 @@ public class ScoreSyncTest {
                 if (best == 0 || total < best) best = total;
                 return "{\"track\":" + path.charAt(path.length()-1) + ",\"best\":{\"timeMs\":" + best + "}}";
             }
-            String row = best == 0 ? "" : "{\"rank\":1,\"playerId\":\"guest1\",\"name\":\"Apex\",\"car\":\"FC\",\"timeMs\":" + best + "}";
+            String row = best == 0 ? "" : "{\"rank\":1,\"playerId\":\"guest1\",\"name\":\"" + publicName + "\",\"car\":\"FC\",\"timeMs\":" + best + "}";
             return "{\"track\":1,\"page\":1,\"hasNext\":false,\"entries\":[" + row + "]}";
         } catch (InterruptedException | JSONException e) { throw new AssertionError(e); }
     }
@@ -92,6 +100,7 @@ public class ScoreSyncTest {
     }
 
     @Test public void retriesFastestOfflineSplitsAsSameGuestAfterRestart() throws Exception {
+        boards.scores.setName("Apex");
         putStatus = 503;
         boards.scores.finish(2, true, 1, 120000, "FC", new int[]{60000,60000});
         await(() -> scores.size() == 1 && "UPLOAD QUEUED".equals(boards.scores.status(2)));
@@ -115,6 +124,7 @@ public class ScoreSyncTest {
     }
 
     @Test public void slowReplyCannotEraseFasterRaceAndVisiblePageRefreshes() throws Exception {
+        boards.scores.setName("Apex");
         GlobalTimes.Slot board = boards.open(1, 0);
         await(() -> board.page != null);
         assertEquals(0, board.page.times[0]);
@@ -151,6 +161,7 @@ public class ScoreSyncTest {
     }
 
     @Test public void revokedGuestIsReplacedWithoutLosingPendingTime() throws Exception {
+        boards.scores.setName("Apex");
         putStatus = 401;
         boards.scores.finish(0, true, 1, 139820, "LanEvo", new int[]{139820});
         await(() -> scores.size() == 1 && "UPLOAD QUEUED".equals(boards.scores.status(0)));
@@ -165,6 +176,7 @@ public class ScoreSyncTest {
     }
 
     @Test public void rejectedTimeDoesNotBlockLaterRunsOrRetryForever() throws Exception {
+        boards.scores.setName("Apex");
         putStatus = 400;
         boards.scores.finish(1, true, 1, 58000, "FC", new int[]{58000});
         await(() -> "LOCAL ONLY".equals(boards.scores.status(1)));
@@ -176,15 +188,70 @@ public class ScoreSyncTest {
     }
 
     @Test public void aDifferentServerCannotReceiveTheGuestOrPendingRuns() {
+        boards.scores.setName("Apex");
         boards.scores.pause();
         boards.scores.finish(1, true, 1, 61000, "FC", new int[]{61000});
         boards.dispose();
         boards = new GlobalTimes("https://other.invalid", storage(), this::request);
+        assertTrue(boards.scores.name.isEmpty());
         assertNull(boards.scores.status(1));
         boards.dispose();
         boards = new GlobalTimes("", storage(), this::request);
         assertFalse(boards.scores.enabled);
         boards.scores.finish(1, true, 1, 56000, "FC", new int[]{56000});
         assertTrue(requests.isEmpty());
+    }
+
+    @Test public void aFinishWaitsForAChosenNameEvenAcrossRestarts() throws Exception {
+        boards.scores.finish(1, false, 1, 72000, "FC", new int[]{72000});
+        for (String invalid : List.of("", "X", "_A", "A!", "A🚗B", "A".repeat(21)))
+            boards.scores.setName(invalid);
+        assertTrue(boards.scores.awaitingName());
+        boards.dispose();
+        boards = open();
+        assertTrue(boards.scores.awaitingName());
+        assertTrue(requests.isEmpty());
+        boards.scores.setName("Blue Racer_1-2");
+        await(() -> best == 72000);
+        assertEquals("Blue Racer_1-2", publicName);
+        assertEquals(List.of("POST /v1/players public", "PUT /v1/boards/1 guest"), requests);
+    }
+
+    @Test public void versionFiveGuestRenamesWithoutLosingScoresOrWaitingForCacheExpiry() throws Exception {
+        boards.dispose();
+        data.put(origin + "/id", "guest1");
+        data.put(origin + "/name", "RACER ABC123");
+        data.put(origin + "/token", "a".repeat(64));
+        data.put(origin + "/best1", 70000);
+        publicName = "RACER ABC123";
+        best = 70000;
+        boards = open();
+        GlobalTimes.Slot slot = boards.open(1, 0);
+        await(() -> slot.page != null);
+        assertEquals(publicName, slot.page.names[0]);
+        boards.scores.setName("Night Drift");
+        await(() -> "Night Drift".equals(slot.page.names[0]));
+        assertEquals("guest1", slot.page.ids[0]);
+        assertEquals(70000, slot.page.times[0]);
+        assertFalse(boards.scores.renamePending());
+        boards.scores.finish(1, true, 1, 73000, "FC", new int[]{73000});
+        assertEquals("BEST UNCHANGED", boards.scores.status(1));
+        assertEquals(List.of("GET /v1/boards/1?page=1 public", "PUT /v1/me guest",
+                "GET /v1/boards/1?page=1 public"), requests);
+    }
+
+    @Test public void offlineRenameRetriesOnLaunchWithoutAnotherRace() throws Exception {
+        boards.scores.setName("First");
+        boards.scores.finish(1, true, 1, 68000, "FC", new int[]{68000});
+        await(() -> "TIME SUBMITTED".equals(boards.scores.status(1)));
+        putStatus = 503;
+        boards.scores.setName("Second");
+        await(() -> requests.contains("PUT /v1/me guest"));
+        boards.dispose();
+        putStatus = 200;
+        boards = open();
+        await(() -> !boards.scores.renamePending());
+        assertEquals("Second", publicName);
+        assertEquals(1, scores.size());
     }
 }

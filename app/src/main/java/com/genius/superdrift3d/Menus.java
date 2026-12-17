@@ -8,7 +8,7 @@ final class Menus {
     enum Action {
         PLAY, ARCADE, TRIAL, SCORES, CONTROLS, OPTIONS, FPS60, FPS120, CREDITS, MORE, BACK, HOME, MUSIC, SOUND,
         COAST, CHERRY, NEON, EVO, FC, SKYLINE, AE86, FERRARI, EASY, EXPERT,
-        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD, SHARE
+        DEMO, CAMERA, RESET, PAUSE, RESUME, RESTART, REPLAY, NEXT, PREV, BOARD, SHARE, NAME
     }
     private static final String[] NAMES={"ARCADE","TIME TRIALS","SCOREBOARD","CONTROLS","OPTIONS","CREDITS"};
     private static final Action[] MAIN_ACTIONS={Action.ARCADE,Action.TRIAL,Action.SCORES,Action.CONTROLS,Action.OPTIONS,Action.CREDITS};
@@ -17,7 +17,7 @@ final class Menus {
     private static final String[] DIFFICULTY={"BEGINNER","INTERMEDIATE","BEGINNER","EXPERT","INTERMEDIATE"};
     private static final String[] ROLES={"CREATIVE DIRECTOR","LEAD PROGRAMMER","ASSISTANT PROGRAMMER","LEAD LEVEL DESIGN","ASSISTANT LEVEL DESIGN","LEAD ARTIST","ASSISTANT ARTIST"};
     private static final String[] HELP={"GAS / BRAKE    -    UP / DOWN OR W / S","STEER    -    LEFT / RIGHT OR A / D","CAM    -    CHANGE CAMERA (C)","RESET    -    RESET CAR (SPACE)","PAUSE    -    PAUSE GAME (P)","EASY DRIFT    -    HOLD GAS, STEER AND TAP DRIFT OR SHIFT","COUNTER DRIFT    -    QUICKLY DOUBLE TAP IN THE OPPOSITE","DIRECTION OF YOUR CURRENT DRIFT. 5 FRAME LINK."};
-    private static final String[] EASY_HELP={"EASY DRIFT - FOR NOVICE DRIVERS","","HOLD GAS AND STEER INTO A TURN.","TAP DRIFT OR SHIFT TO START A SLIDE.","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES SMALL SPEED BOOST."};
+    private static final String[] EASY_HELP={"EASY DRIFT - FOR NOVICE DRIVERS","","HOLD GAS AND STEER INTO A TURN.","SLIDE FROM GAS TO DRIFT OR TAP SHIFT.","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES SMALL SPEED BOOST."};
     private static final String[] EXPERT_HELP={"EXPERT DRIFT - FOR EXPERIENCED DRIVERS","","RELEASE ACCELERATE FOR 1 SECOND, THEN","STEER HARD AND STEP ON THE GAS.","","COUNTER STEER TO CONTROL YOUR DRIFT.","","GIVES BIG SPEED BOOST."};
     private final Art a;
     private final DriftGame g;
@@ -88,9 +88,9 @@ final class Menus {
             case COUNTDOWN: case RACING:
                 if(!g.demo){
                     sounds();
-                    if(g.state==RACING)small(Action.PAUSE,"PAUSE",a.safeRight-127,a.top+22,74);
-                    small(Action.CAMERA,"CAM",a.safeRight-201,a.top+22,58);
-                    small(Action.RESET,"RESET",a.safeRight-275,a.top+22,74);
+                    if(g.state==RACING)hit(Action.PAUSE,a.safeRight-DrivePad.PAUSE_X,a.top+22,46,44);
+                    hit(Action.CAMERA,a.safeRight-DrivePad.CAMERA_X,a.top+22,46,44);
+                    hit(Action.RESET,a.safeRight-DrivePad.RESET_X,a.top+22,46,44);
                 }
                 return;
             case PAUSED:
@@ -130,12 +130,16 @@ final class Menus {
                 a.txt(g.fps==120?"SMOOTH MOTION ON SUPPORTED DISPLAYS":"STANDARD",375,248,0,15);
                 if(g.globalTimes.configured()){
                     ScoreSync scores=g.globalTimes.scores;
-                    a.box(375,299,378,40,WHITE,.16f);
-                    a.text("SHARE BEST TIMES",201,299,0,17,WHITE,false);
-                    a.text(scores.enabled?"ON":"OFF",520,299,4,21,scores.enabled?ICE:WHITE,true);
-                    highlight(Action.SHARE,375,299,378,40);
-                    a.txt(!scores.enabled?"NEW TIMES STAY ON THIS DEVICE":
-                            scores.name.isEmpty()?"POST TO GLOBAL WITH A RANDOM NAME":"GLOBAL NAME   "+scores.name,375,343,0,14);
+                    a.box(375,284,378,39,WHITE,.16f);
+                    a.text("SHARE BEST TIMES",201,284,0,17,WHITE,false);
+                    a.text(scores.enabled?"ON":"OFF",520,284,4,21,scores.enabled?ICE:WHITE,true);
+                    highlight(Action.SHARE,375,284,378,39);
+                    if(scores.enabled){
+                        a.box(375,332,378,39,WHITE,.16f);
+                        a.field(scores.name.isEmpty()?"SET GLOBAL NAME":scores.name,201,332,0,17,WHITE,232);
+                        a.text(scores.renamePending()?"PENDING":"EDIT",511,332,0,15,ICE,true);
+                        highlight(Action.NAME,375,332,378,39);
+                    }else a.txt("NEW TIMES STAY ON THIS DEVICE",375,332,0,14);
                 }else a.txt("LOCAL SCORES ONLY",375,305,0,15);
                 break;
             case COURSES:
@@ -235,14 +239,21 @@ final class Menus {
         }
         if(online){
             String status=global.loading?"UPDATING":global.unavailable?(data==null?"OFFLINE":"SAVED TIMES")
-                    :data==null || data.times[0]==0?"NO TIMES YET":scores.name.isEmpty()?"GLOBAL":scores.name;
-            a.text(status,x,y+133,0,14,ICE,true);
+                    :data==null || data.times[0]==0?"NO TIMES YET":"GLOBAL";
+            if(scores.enabled){
+                a.text(status,x,y+122,0,12,WHITE,true);
+                a.text(scores.name.isEmpty()?"SET GLOBAL NAME":scores.renamePending()?"NAME PENDING":"EDIT GLOBAL NAME",x,y+143,0,14,ICE,true);
+                hit(Action.NAME,x,y+135,212,40);
+            }else a.text(status,x,y+133,0,14,ICE,true);
             return;
         }
         int n=g.records.medals(g.track);
         String status=g.state==RESULT?scores.status(g.track):null;
         if(n!=0)a.text(MEDALS[n-1],x,y+(status==null?133:125),3,14,ICE,true);
-        if(status!=null)a.text(status,x,y+145,0,13,WHITE,true);
+        if(status!=null && scores.awaitingName()){
+            a.text("SET GLOBAL NAME",x,y+145,0,13,ICE,true);
+            hit(Action.NAME,x,y+135,212,40);
+        }else if(status!=null)a.text(status,x,y+145,0,13,WHITE,true);
     }
     private void results(){
         boolean win=g.race.position==1;
